@@ -126,6 +126,8 @@ export function createTerminal(
     macOptionIsMeta: true,
     rightClickSelectsWord: false,
     drawBoldTextInBrightColors: true,
+    // Windows shells run on ConPTY, which reflows lines itself.
+    ...(navigator.userAgent.includes("Windows") ? { windowsPty: { backend: "conpty" as const } } : {}),
   });
   const fit = new FitAddon();
   term.loadAddon(fit);

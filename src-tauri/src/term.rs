@@ -255,9 +255,17 @@ mod tests {
         let terms = Terms::default();
         let cwd = std::env::temp_dir();
         terms.spawn(1, &shell, &cwd.to_string_lossy(), Some("echo quill-terminal-ok"), 100, 30, ch).unwrap();
+        // Windows' pseudo-console asks "where is the cursor?" (ESC[6n) at start
+        // and waits for the answer. xterm.js answers in the app; here we do.
+        let mut answered = false;
         let start = std::time::Instant::now();
         while start.elapsed() < std::time::Duration::from_secs(20) {
-            if out.lock().unwrap().contains("quill-terminal-ok") {
+            let text = out.lock().unwrap().clone();
+            if !answered && text.contains("\\u001b[6n") {
+                terms.write(1, "\x1b[1;1R").unwrap();
+                answered = true;
+            }
+            if text.contains("quill-terminal-ok") {
                 break;
             }
             std::thread::sleep(std::time::Duration::from_millis(100));
