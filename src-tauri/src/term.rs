@@ -231,3 +231,50 @@ pub fn open_admin(shell: &Shell, cwd: &str, command: Option<&str>) -> Result<(),
 pub fn open_admin(_shell: &Shell, _cwd: &str, _command: Option<&str>) -> Result<(), String> {
     Err("Admin terminals are only available on Windows.".into())
 }
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use std::sync::{Arc, Mutex};
+    use tauri::ipc::InvokeResponseBody;
+
+    #[test]
+    fn runs_a_real_shell() {
+        let shells = shells();
+        assert!(!shells.is_empty(), "no shell found");
+        // Command Prompt on Windows is the most predictable to script.
+        let shell = shells.iter().find(|s| s.id == "cmd").or_else(|| shells.iter().find(|s| s.id != "wsl")).unwrap().clone();
+        let out = Arc::new(Mutex::new(String::new()));
+        let sink = out.clone();
+        let ch: Channel<Msg> = Channel::new(move |body| {
+            if let InvokeResponseBody::Json(j) = body {
+                sink.lock().unwrap().push_str(&j);
+            }
+            Ok(())
+        });
+        let terms = Terms::default();
+        let cwd = std::env::temp_dir();
+        terms.spawn(1, &shell, &cwd.to_string_lossy(), Some("echo quill-terminal-ok"), 100, 30, ch).unwrap();
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(20) {
+            if out.lock().unwrap().contains("quill-terminal-ok") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        // Typing works too.
+        terms.write(1, "echo typed-ok\r").unwrap();
+        let start = std::time::Instant::now();
+        while start.elapsed() < std::time::Duration::from_secs(10) {
+            if out.lock().unwrap().contains("typed-ok") {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_millis(100));
+        }
+        terms.resize(1, 120, 40);
+        let text = out.lock().unwrap().clone();
+        terms.kill_all();
+        assert!(text.contains("quill-terminal-ok"), "shell output: {text}");
+        assert!(text.contains("typed-ok"), "shell output: {text}");
+    }
+}
