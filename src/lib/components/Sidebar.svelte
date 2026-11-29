@@ -65,7 +65,9 @@
       if (moved) {
         saveSettings();
         // swallow the click that follows a drag
-        window.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+        const swallow = (c: MouseEvent) => c.stopPropagation();
+        window.addEventListener("click", swallow, { capture: true, once: true });
+        setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
       }
     };
     window.addEventListener("pointermove", move);
@@ -96,7 +98,8 @@
           class:on={same(current, p.path)}
           data-drop-path={p.path}
           onmousedown={(e) => e.button === 1 && e.preventDefault()}
-          onmouseup={(e) => (e.button === 0 || e.button === 1) && go(e, p.path)}
+          onclick={(e) => go(e, p.path)}
+          onauxclick={(e) => e.button === 1 && go(e, p.path)}
           oncontextmenu={(e) => menu(e, p.path, settings.pinned.includes(p.path))}
         >
           <Icon size={16} />
@@ -117,7 +120,8 @@
             title={path}
             onpointerdown={(e) => pinDown(e, i)}
             onmousedown={(e) => e.button === 1 && e.preventDefault()}
-            onmouseup={(e) => (e.button === 0 || e.button === 1) && go(e, path)}
+            onclick={(e) => go(e, path)}
+            onauxclick={(e) => e.button === 1 && go(e, path)}
             oncontextmenu={(e) => menu(e, path, true)}
           >
             <FileIcon name={basename(path)} dir size={16} />
@@ -141,7 +145,8 @@
           data-drop-path={d.path}
           title={d.ready ? `${size(d.free)} free of ${size(d.total)}${d.filesystem ? `, ${d.filesystem}` : ""}` : "Not ready"}
           onmousedown={(e) => e.button === 1 && e.preventDefault()}
-          onmouseup={(e) => (e.button === 0 || e.button === 1) && go(e, d.path)}
+          onclick={(e) => go(e, d.path)}
+          onauxclick={(e) => e.button === 1 && go(e, d.path)}
           oncontextmenu={(e) => menu(e, d.path, settings.pinned.includes(d.path))}
         >
           <Icon size={16} />

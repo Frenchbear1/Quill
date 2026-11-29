@@ -88,7 +88,9 @@ export function beginItemDrag(start: PointerEvent, sources: string[], onClickIns
       return;
     }
     // Swallow the click that follows the drop.
-    window.addEventListener("click", (c) => c.stopPropagation(), { capture: true, once: true });
+    const swallow = (c: MouseEvent) => c.stopPropagation();
+    window.addEventListener("click", swallow, { capture: true, once: true });
+    setTimeout(() => window.removeEventListener("click", swallow, { capture: true }), 0);
     if (cancelled || !target) return;
     const mode = e.ctrlKey ? "copy" : e.shiftKey ? "move" : defaultDropMode(sources, target);
     transfer(sources, target, mode);

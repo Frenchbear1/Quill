@@ -56,10 +56,37 @@ jobs:
           Copy-Item src-tauri/target/release/bundle/msi/*.msi out/
           Get-ChildItem out | Format-Table Name, Length
 
+      - name: Smoke test (launch, screenshot, memory)
+        shell: pwsh
+        run: |
+          $p = Start-Process -FilePath out/Quill-portable.exe -PassThru
+          Start-Sleep -Seconds 12
+          if ($p.HasExited) { throw "Quill exited right after starting (code $($p.ExitCode))" }
+          Add-Type -AssemblyName System.Windows.Forms, System.Drawing
+          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+          $g = [System.Drawing.Graphics]::FromImage($bmp)
+          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+          New-Item -ItemType Directory -Force smoke | Out-Null
+          $bmp.Save("smoke/windows.png")
+          $quill = (Get-Process -Id $p.Id).WorkingSet64 / 1MB
+          $views = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+          $private = (Get-Process -Id $p.Id).PrivateMemorySize64 / 1MB
+          "quill.exe working set: {0:N1} MB (private {1:N1} MB)" -f $quill, $private | Tee-Object smoke/memory.txt
+          "WebView2 processes working set: {0:N1} MB" -f $views | Tee-Object -Append smoke/memory.txt
+          Stop-Process -Id $p.Id -Force
+
       - uses: actions/upload-artifact@v4
         with:
           name: Quill-windows
           path: out/*
+
+      - uses: actions/upload-artifact@v4
+        if: always()
+        with:
+          name: smoke-test
+          path: smoke/*
+          if-no-files-found: ignore
 
       - name: Publish release
         if: startsWith(github.ref, 'refs/tags/v')
