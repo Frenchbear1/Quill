@@ -115,7 +115,7 @@ npm run tauri dev      # run with live reload
 npm run tauri build    # make the installer in src-tauri\target\release\bundle
 ```
 
-Every push to `main` builds Quill on Windows with GitHub Actions and attaches the installers to the run. Pushing a tag like `v0.1.0` publishes a release.
+Every push to `main` builds and tests Quill on Windows with GitHub Actions, launches it for a quick smoke test, and updates the release for the current version. To start a new release, bump `version` in `src-tauri/tauri.conf.json` (and `package.json`).
 
 ## How it's put together
 

@@ -114,9 +114,29 @@ jobs:
           path: smoke/*
           if-no-files-found: ignore
 
+      - name: Read version
+        id: ver
+        shell: pwsh
+        run: |
+          $v = (Get-Content src-tauri/tauri.conf.json -Raw | ConvertFrom-Json).version
+          "version=$v" >> $env:GITHUB_OUTPUT
+
+      # Every push to main refreshes the release for the current version.
+      # Bump "version" in src-tauri/tauri.conf.json to start a new release.
       - name: Publish release
-        if: startsWith(github.ref, 'refs/tags/v')
+        if: github.event_name == 'push' && (github.ref == 'refs/heads/main' || startsWith(github.ref, 'refs/tags/v'))
         uses: softprops/action-gh-release@v2
         with:
+          tag_name: v${{ steps.ver.outputs.version }}
+          name: Quill ${{ steps.ver.outputs.version }}
+          target_commitish: ${{ github.sha }}
           files: out/*
-          generate_release_notes: true
+          make_latest: true
+          body: |
+            **Quill ${{ steps.ver.outputs.version }}**, a lightweight, polished file explorer for Windows.
+
+            - `Quill_${{ steps.ver.outputs.version }}_x64-setup.exe`: installer (recommended, no admin rights needed)
+            - `Quill_${{ steps.ver.outputs.version }}_x64_en-US.msi`: MSI installer
+            - `Quill-portable.exe`: run it from anywhere, no install
+
+            Needs Windows 10 or 11.
