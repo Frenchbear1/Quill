@@ -2,6 +2,7 @@
 
 pub mod clipboard;
 pub mod icons;
+pub mod links;
 pub mod menu;
 pub mod shell;
 pub mod system;

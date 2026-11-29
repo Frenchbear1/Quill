@@ -15,7 +15,7 @@
   let input: HTMLInputElement | undefined = $state();
   let crumbs: HTMLDivElement | undefined = $state();
 
-  const segs = $derived(segments(tab.search ? tab.search.root : tab.path));
+  const segs = $derived(tab.virtual && !tab.search ? [] : segments(tab.search ? tab.search.root : tab.path));
 
   // Keep the end of a long path in view, and fade the cut-off start.
   let clipped = $state(false);
@@ -40,7 +40,7 @@
 
   async function startEdit() {
     editing = true;
-    value = tab.path;
+    value = tab.virtual ? "" : tab.path;
     suggestions = [];
     await tick();
     input?.focus();
@@ -145,6 +145,9 @@
     {/if}
   {:else}
     <div class="crumbs" class:clipped bind:this={crumbs} onscroll={() => (clipped = (crumbs?.scrollLeft ?? 0) > 0)} ondblclick={startEdit} role="navigation" aria-label="Path">
+      {#if tab.virtual && !tab.search}
+        <span class="crumb last virtual">{tab.title}</span>
+      {:else}
       {#each segs as seg, i (seg.path)}
         <button
           class="crumb"
@@ -156,6 +159,7 @@
           <ChevronRight size={13} />
         </button>
       {/each}
+      {/if}
       {#if tab.search}
         <span class="search-tag">Search results for “{tab.search.query}”</span>
       {/if}
@@ -210,6 +214,11 @@
     max-width: 260px;
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .crumb.virtual {
+    display: inline-flex;
+    align-items: center;
+    padding-left: 8px;
   }
   .crumb.last {
     color: var(--text);

@@ -21,6 +21,8 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 ## What it does
 
 - **Instant folders.** The Rust engine reads folders with `FindFirstFileExW` (basic info, large fetch), sorts them in Rust and streams the first screenful immediately. Only the rows you can see are drawn, so a folder with 100,000 files scrolls as smoothly as one with 10.
+- **Home page** with **Jump back in** and **Recent**. Quill learns which files and folders you use (how often, how recently, what time of day, what you open after what) and suggests them, with a short reason for each. Recent shows new files the moment they land in Downloads, Desktop or Documents (or on any drive, if you turn that on) plus files you've opened in any app. It never scans your disk, and everything stays in a small file on your PC. Pause it or clear it in Settings.
+- **Edit text and code right in the preview pane.** Click **Edit** (or double-click the preview) for a full code editor with syntax colours, find and replace, and Ctrl+S to save. It keeps each file's encoding and line endings exactly as they were, warns you if another app changed the file, and asks before throwing away unsaved work. The expand button fills the window. The editor only loads the first time you use it.
 - **Tabs** you can drag to reorder, middle-click to close, and that come back next time you open Quill.
 - **Search as you type.** Typing filters the current folder instantly. Press Enter to search every subfolder too. Wildcards work: `*.pdf`, `IMG_2024*`.
 - **Preview pane** (Alt+P) for images, video, audio, PDFs and text or code with syntax highlighting. Folders show their size as it's counted.
@@ -38,6 +40,7 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 | Action | Keys |
 | --- | --- |
 | Command palette | Ctrl+K |
+| Save (in the editor) | Ctrl+S |
 | New tab, close tab, reopen closed tab | Ctrl+T, Ctrl+W, Ctrl+Shift+T |
 | Switch tabs | Ctrl+Tab, Ctrl+1 to Ctrl+9 |
 | Back, forward, up | Alt+Left, Alt+Right, Alt+Up (or Backspace) |
@@ -123,6 +126,8 @@ Every push to `main` builds and tests Quill on Windows with GitHub Actions, laun
 src-tauri/src/
   listing.rs    fast directory reads + natural sort
   ops.rs        copy/move with progress, Recycle Bin, rename, bulk rename
+  usage.rs      learns what you use (frecency + time-of-day + sequences)
+  recents.rs    new-file watcher for Recent
   search.rs     streaming recursive search
   watcher.rs    live folder updates (ReadDirectoryChangesW via notify)
   protocol.rs   quill:// for icons, thumbnails and plugin files

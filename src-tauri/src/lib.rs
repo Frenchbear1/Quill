@@ -6,7 +6,9 @@ mod model;
 mod ops;
 mod platform;
 mod protocol;
+mod recents;
 mod search;
+mod usage;
 mod watcher;
 #[cfg(windows)]
 mod win;
@@ -23,6 +25,8 @@ pub struct AppState {
     pub list_gens: Mutex<HashMap<u32, Arc<AtomicU64>>>,
     pub mica: AtomicBool,
     pub clip: Mutex<(Vec<String>, bool)>,
+    pub usage: Arc<usage::Usage>,
+    pub recents: recents::Recents,
 }
 
 impl AppState {
@@ -69,6 +73,8 @@ pub fn run() {
             list_gens: Mutex::new(HashMap::new()),
             mica: AtomicBool::new(false),
             clip: Mutex::new((Vec::new(), false)),
+            usage: Arc::new(usage::Usage::default()),
+            recents: recents::Recents::default(),
         })
         .register_asynchronous_uri_scheme_protocol("quill", move |ctx, request, responder| {
             let dir = plugins_dir(ctx.app_handle());
@@ -92,6 +98,11 @@ pub fn run() {
         .setup(|app| {
             let state = app.state::<AppState>();
             state.watchers.start_pump(app.handle().clone());
+            // Learning data lives next to the settings, on this computer only.
+            if let Ok(dir) = app.path().app_data_dir() {
+                state.usage.open(dir.join("usage.json"));
+                state.recents.open(dir.join("recent-new.json"));
+            }
             if let Some(window) = app.get_webview_window("main") {
                 // Fit small screens: never open bigger than ~92% of the monitor.
                 if let (Ok(Some(mon)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
@@ -164,6 +175,14 @@ pub fn run() {
             commands::clipboard_has,
             commands::plugins_dir,
             commands::list_plugins,
+            commands::read_for_edit,
+            commands::save_text,
+            commands::track,
+            commands::recommended,
+            commands::recent,
+            commands::learning_settings,
+            commands::forget_item,
+            commands::clear_history,
             commands::quit,
             commands::show_window,
         ])

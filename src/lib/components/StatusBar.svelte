@@ -15,7 +15,9 @@
 
 <footer class="status">
   <div class="left num">
-    {#if tab.search}
+    {#if tab.path === "quill:home" && !tab.search}
+      <span></span>
+    {:else if tab.search}
       <span>{count(total, "result")}{tab.search.running ? ` so far, ${tab.search.scanned.toLocaleString()} items checked` : ""}</span>
     {:else if tab.filter && shown !== total}
       <span>{shown.toLocaleString()} of {count(total, "item")}</span>

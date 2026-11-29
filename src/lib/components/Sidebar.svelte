@@ -1,16 +1,16 @@
 <script lang="ts">
   import {
     House, Monitor, Download, FileText, Image, Music, Video, HardDrive, Usb, Disc, Server, Pin, PinOff,
-    Columns2, Info, SquareTerminal, ClipboardCopy,
+    Columns2, Info, SquareTerminal, ClipboardCopy, Clock, Sparkles, UserRound,
   } from "@lucide/svelte";
   import { basename, size } from "../fmt";
-  import { activeTab, nav, openTab, refreshDrives, saveSettings, settings, toast, ui } from "../store.svelte";
+  import { activeTab, FORYOU, HOME, nav, openTab, RECENT, refreshDrives, saveSettings, settings, toast, ui } from "../store.svelte";
   import { showMenu, togglePin } from "../actions";
   import { api } from "../api";
   import FileIcon from "./FileIcon.svelte";
 
   const placeIcons: Record<string, any> = {
-    home: House,
+    home: UserRound,
     desktop: Monitor,
     downloads: Download,
     documents: FileText,
@@ -18,6 +18,11 @@
     music: Music,
     videos: Video,
   };
+  const pages = [
+    { path: HOME, label: "Home", Icon: House },
+    { path: RECENT, label: "Recent", Icon: Clock },
+    { path: FORYOU, label: "Recommended", Icon: Sparkles },
+  ];
   const driveIcons: Record<string, any> = { removable: Usb, optical: Disc, network: Server };
 
   const current = $derived(activeTab()?.path ?? "");
@@ -91,6 +96,21 @@
 <nav class="sidebar" style:width="{settings.sidebarWidth}px" aria-label="Places">
   <div class="scroll">
     <section>
+      {#each pages as { path, label, Icon } (path)}
+        <button
+          class="item"
+          class:on={current === path}
+          onclick={(e) => go(e, path)}
+          onauxclick={(e) => e.button === 1 && go(e, path)}
+          onmousedown={(e) => e.button === 1 && e.preventDefault()}
+        >
+          <Icon size={16} />
+          <span>{label}</span>
+        </button>
+      {/each}
+    </section>
+
+    <section>
       {#each nav.places as p (p.id)}
         {@const Icon = placeIcons[p.id] ?? House}
         <button
@@ -103,7 +123,7 @@
           oncontextmenu={(e) => menu(e, p.path, settings.pinned.includes(p.path))}
         >
           <Icon size={16} />
-          <span>{p.name}</span>
+          <span>{p.id === "home" ? basename(p.path) || p.name : p.name}</span>
         </button>
       {/each}
     </section>

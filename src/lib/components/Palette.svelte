@@ -1,12 +1,14 @@
 <script lang="ts">
-  import { CornerDownLeft, Folder, Zap } from "@lucide/svelte";
+  import { CornerDownLeft, File, Folder, Zap } from "@lucide/svelte";
   import { basename } from "../fmt";
   import { activeTab, nav, settings, ui } from "../store.svelte";
+  import { api, type Entry } from "../api";
+  import { join } from "../fmt";
   import { commands } from "../commands";
   import { pluginPaletteItems } from "../plugins.svelte";
   import { tick } from "svelte";
 
-  type Item = { id: string; title: string; hint?: string; shortcut?: string; kind: "command" | "folder"; run: () => void };
+  type Item = { id: string; title: string; hint?: string; shortcut?: string; kind: "command" | "folder" | "file"; run: () => void };
 
   let query = $state("");
   let index = $state(0);
@@ -17,11 +19,32 @@
     tick().then(() => input?.focus());
   });
 
+  // Suggestions Quill has learned go first.
+  let learned: Entry[] = $state([]);
+  api.recommended(12).then((r) => (learned = r)).catch(() => {});
+
   const all: Item[] = $derived.by(() => {
     const tab = activeTab();
     const cmds: Item[] = [...commands(), ...pluginPaletteItems()].map((c) => ({ ...c, kind: "command" as const }));
     const seen = new Set<string>();
     const folders: Item[] = [];
+    const suggested: Item[] = learned.map((e) => {
+      const path = join(e.p ?? "", e.n);
+      seen.add(path.toLowerCase());
+      return {
+        id: `rec:${path}`,
+        title: e.n,
+        hint: e.r,
+        kind: e.d ? ("folder" as const) : ("file" as const),
+        run: () => {
+          if (e.d) tab.navigate(path);
+          else {
+            api.track(path, false);
+            api.open(path).catch(() => {});
+          }
+        },
+      };
+    });
     const addFolder = (path: string, hint: string) => {
       const key = path.toLowerCase();
       if (seen.has(key) || !path) return;
@@ -32,7 +55,7 @@
     for (const p of settings.pinned) addFolder(p, p);
     for (const d of nav.drives) addFolder(d.path, d.label || d.path);
     for (const r of nav.recent) addFolder(r, r);
-    return [...cmds, ...folders];
+    return [...suggested, ...cmds, ...folders];
   });
 
   function score(text: string, q: string): number {
@@ -110,9 +133,9 @@
     <div class="list" bind:this={list} role="listbox">
       {#each results as r, i (r.id)}
         <button class="row" class:on={i === index} role="option" aria-selected={i === index} onmouseenter={() => (index = i)} onclick={() => run(r)}>
-          <span class="kind">{#if r.kind === "folder"}<Folder size={15} />{:else}<Zap size={15} />{/if}</span>
+          <span class="kind">{#if r.kind === "folder"}<Folder size={15} />{:else if r.kind === "file"}<File size={15} />{:else}<Zap size={15} />{/if}</span>
           <span class="title">{r.title}</span>
-          {#if r.hint && r.kind === "folder"}<span class="hint">{r.hint}</span>{/if}
+          {#if r.hint && r.kind !== "command"}<span class="hint">{r.hint}</span>{/if}
           {#if r.shortcut}<kbd>{r.shortcut}</kbd>{/if}
           {#if i === index}<CornerDownLeft size={13} class="enter" />{/if}
         </button>

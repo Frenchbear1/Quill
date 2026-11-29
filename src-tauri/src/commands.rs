@@ -524,3 +524,203 @@ pub fn show_window(window: WebviewWindow) {
     let _ = window.set_focus();
     let _ = window.app_handle();
 }
+
+// ---------- editor ----------
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct EditDoc {
+    pub text: String,
+    /// "utf8", "utf8bom" or "utf16le"
+    pub encoding: &'static str,
+    /// "crlf" or "lf"
+    pub eol: &'static str,
+    pub modified: i64,
+    /// why the file can't be edited, if it can't
+    pub readonly: Option<String>,
+}
+
+const EDIT_LIMIT: u64 = 2 * 1024 * 1024;
+
+#[tauri::command]
+pub async fn read_for_edit(path: String) -> R<EditDoc> {
+    let md = std::fs::metadata(&path).map_err(|e| ops::pretty_io(&e))?;
+    let modified = ms(md.modified());
+    let ro = |why: &str| EditDoc { text: String::new(), encoding: "utf8", eol: "lf", modified, readonly: Some(why.into()) };
+    if md.len() > EDIT_LIMIT {
+        return Ok(ro("This file is over 2 MB, so it opens read-only."));
+    }
+    let bytes = std::fs::read(&path).map_err(|e| ops::pretty_io(&e))?;
+    let (text, encoding) = if bytes.starts_with(&[0xFF, 0xFE]) {
+        let u: Vec<u16> = bytes[2..].chunks_exact(2).map(|c| u16::from_le_bytes([c[0], c[1]])).collect();
+        (String::from_utf16_lossy(&u), "utf16le")
+    } else if bytes.starts_with(&[0xEF, 0xBB, 0xBF]) {
+        match std::str::from_utf8(&bytes[3..]) {
+            Ok(s) => (s.to_string(), "utf8bom"),
+            Err(_) => return Ok(ro("This file isn't valid text, so it can't be edited safely.")),
+        }
+    } else {
+        if bytes.iter().take(8000).any(|&b| b == 0) {
+            return Ok(ro("This looks like a binary file, so it can't be edited."));
+        }
+        match std::str::from_utf8(&bytes) {
+            Ok(s) => (s.to_string(), "utf8"),
+            Err(_) => return Ok(ro("This file uses an older text encoding, so it opens read-only to avoid damaging it.")),
+        }
+    };
+    let crlf = text.matches("\r\n").count();
+    let lf = text.matches('\n').count() - crlf;
+    let eol = if crlf > 0 && crlf >= lf { "crlf" } else if lf == 0 && cfg!(windows) { "crlf" } else { "lf" };
+    let readonly = if md.permissions().readonly() { Some("This file is read-only.".to_string()) } else { None };
+    Ok(EditDoc { text: text.replace("\r\n", "\n"), encoding, eol, modified, readonly })
+}
+
+#[tauri::command]
+pub async fn save_text(path: String, text: String, encoding: String, eol: String, expected: i64, force: bool) -> R<i64> {
+    if !force {
+        if let Ok(md) = std::fs::metadata(&path) {
+            let now = ms(md.modified());
+            if expected != 0 && (now - expected).abs() > 1000 {
+                return Err("changed-on-disk".into());
+            }
+        }
+    }
+    let body = if eol == "crlf" { text.replace("\r\n", "\n").replace('\n', "\r\n") } else { text.replace("\r\n", "\n") };
+    let bytes: Vec<u8> = match encoding.as_str() {
+        "utf16le" => [0xFFu8, 0xFE].into_iter().chain(body.encode_utf16().flat_map(|u| u.to_le_bytes())).collect(),
+        "utf8bom" => [0xEFu8, 0xBB, 0xBF].into_iter().chain(body.into_bytes()).collect(),
+        _ => body.into_bytes(),
+    };
+    // Write in place so the file keeps its attributes, permissions and creation date.
+    std::fs::write(&path, bytes).map_err(|e| ops::pretty_io(&e))?;
+    Ok(std::fs::metadata(&path).map(|m| ms(m.modified())).unwrap_or(0))
+}
+
+// ---------- recents and recommendations ----------
+
+fn entry_for(path: &str) -> Option<Entry> {
+    let p = std::path::Path::new(path);
+    let md = std::fs::metadata(p).ok()?;
+    let mut a = 0u8;
+    #[cfg(windows)]
+    {
+        use std::os::windows::fs::MetadataExt;
+        let fa = md.file_attributes();
+        if fa & 0x2 != 0 {
+            a |= A_HIDDEN;
+        }
+        if fa & 0x4 != 0 {
+            a |= A_SYSTEM;
+        }
+    }
+    if md.permissions().readonly() {
+        a |= A_READONLY;
+    }
+    Some(Entry {
+        n: p.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_else(|| path.to_string()),
+        d: md.is_dir(),
+        s: if md.is_dir() { 0 } else { md.len() },
+        m: ms(md.modified()),
+        c: ms(md.created()),
+        a,
+        p: p.parent().map(|x| x.to_string_lossy().into_owned()),
+        ..Default::default()
+    })
+}
+
+#[tauri::command]
+pub fn track(state: State<AppState>, path: String, dir: bool) {
+    state.usage.track(&path, dir);
+}
+
+#[tauri::command]
+pub async fn recommended(state: State<'_, AppState>, limit: usize, tz: i64, exclude: Vec<String>) -> R<Vec<Entry>> {
+    let usage = state.usage.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        usage
+            .recommend(limit, tz, &exclude)
+            .into_iter()
+            .filter_map(|r| {
+                let mut e = entry_for(&r.path)?;
+                e.r = Some(r.reason);
+                Some(e)
+            })
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+/// Everything recent in one list: files Windows says you opened (in any app),
+/// things you opened in Quill, and new files that appeared.
+#[tauri::command]
+pub async fn recent(state: State<'_, AppState>, limit: usize, include_windows: bool) -> R<Vec<Entry>> {
+    let usage = state.usage.clone();
+    let new_files = state.recents.items.lock().unwrap().clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        use std::collections::HashMap;
+        // path key -> (path, time, note)
+        let mut all: HashMap<String, (String, i64, &'static str)> = HashMap::new();
+        let mut add = |path: String, t: i64, note: &'static str| {
+            let k = if cfg!(windows) { path.to_lowercase() } else { path.clone() };
+            let e = all.entry(k).or_insert((path, t, note));
+            if t > e.1 {
+                e.1 = t;
+                e.2 = note;
+            }
+        };
+        for f in new_files {
+            add(f.path, f.time, "New");
+        }
+        for (p, dir, t) in usage.recent(300) {
+            if !dir {
+                add(p, t, "Opened");
+            }
+        }
+        #[cfg(windows)]
+        if include_windows {
+            for (p, t) in crate::win::links::recent_items(200) {
+                add(p, t, "Opened");
+            }
+        }
+        #[cfg(not(windows))]
+        let _ = include_windows;
+        let mut v: Vec<_> = all.into_values().collect();
+        v.sort_by(|a, b| b.1.cmp(&a.1));
+        v.into_iter()
+            .filter_map(|(p, t, note)| {
+                let mut e = entry_for(&p)?;
+                if e.d {
+                    return None;
+                }
+                e.r = Some(note.to_string());
+                e.t = Some(t);
+                Some(e)
+            })
+            .take(limit)
+            .collect()
+    })
+    .await
+    .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub fn learning_settings(state: State<AppState>, paused: bool, scope: String) -> R<()> {
+    state.usage.paused.store(paused, Ordering::Relaxed);
+    if *state.recents.scope.lock().unwrap() != scope {
+        state.recents.set_scope(&scope)?;
+    }
+    Ok(())
+}
+
+#[tauri::command]
+pub fn forget_item(state: State<AppState>, path: String) {
+    state.usage.forget(&path);
+    state.recents.items.lock().unwrap().retain(|f| f.path != path);
+}
+
+#[tauri::command]
+pub fn clear_history(state: State<AppState>) {
+    state.usage.clear();
+    state.recents.clear();
+}

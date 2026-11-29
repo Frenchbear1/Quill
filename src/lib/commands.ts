@@ -6,7 +6,7 @@ import {
   togglePreview,
 } from "./actions";
 import {
-  activeTab, app, closeTab, openTab, persistTabs, reopenClosedTab, sys, ui, undo,
+  activeTab, app, closeTab, FORYOU, HOME, openTab, persistTabs, RECENT, reopenClosedTab, sys, ui, undo,
 } from "./store.svelte";
 
 export type Command = {
@@ -28,7 +28,10 @@ export function commands(): Command[] {
   };
   return [
     { id: "palette", title: "Show all commands", shortcut: "Ctrl+K", keys: ["ctrl+k", "ctrl+shift+p"], global: true, run: () => (ui.palette = !ui.palette) },
-    { id: "tab.new", title: "New tab", shortcut: "Ctrl+T", keys: ["ctrl+t"], global: true, run: () => openTab(tab?.path || sys.home) },
+    { id: "tab.new", title: "New tab", shortcut: "Ctrl+T", keys: ["ctrl+t"], global: true, run: () => openTab(HOME) },
+    { id: "go.home", title: "Go to the Home page", keys: [], global: true, run: () => tab.navigate(HOME) },
+    { id: "go.recent", title: "Show recent files", keys: [], global: true, run: () => tab.navigate(RECENT) },
+    { id: "go.foryou", title: "Show recommended", keys: [], global: true, run: () => tab.navigate(FORYOU) },
     { id: "tab.close", title: "Close tab", shortcut: "Ctrl+W", keys: ["ctrl+w", "ctrl+f4"], global: true, run: () => closeTab(app.active) },
     { id: "tab.reopen", title: "Reopen closed tab", shortcut: "Ctrl+Shift+T", keys: ["ctrl+shift+t"], global: true, run: reopenClosedTab },
     { id: "tab.next", title: "Next tab", shortcut: "Ctrl+Tab", keys: ["ctrl+tab", "ctrl+pagedown"], global: true, run: () => cycle(1) },
@@ -36,7 +39,7 @@ export function commands(): Command[] {
     { id: "nav.back", title: "Go back", shortcut: "Alt+Left", keys: ["alt+arrowleft", "browserback"], global: true, run: () => tab.goBack() },
     { id: "nav.forward", title: "Go forward", shortcut: "Alt+Right", keys: ["alt+arrowright", "browserforward"], global: true, run: () => tab.goForward() },
     { id: "nav.up", title: "Go up one folder", shortcut: "Alt+Up", keys: ["alt+arrowup"], global: true, run: () => goUp(tab) },
-    { id: "nav.home", title: "Go home", shortcut: "Alt+Home", keys: ["alt+home"], global: true, run: () => tab.navigate(sys.home) },
+    { id: "nav.home", title: "Go to your user folder", shortcut: "Alt+Home", keys: ["alt+home"], global: true, run: () => tab.navigate(sys.home) },
     { id: "nav.refresh", title: "Refresh", shortcut: "F5", keys: ["f5", "ctrl+r"], global: true, run: () => tab.load() },
     { id: "nav.address", title: "Edit the folder path", shortcut: "Ctrl+L", keys: ["ctrl+l", "alt+d", "f4"], global: true, run: () => ui.focusAddress++ },
     { id: "search", title: "Search", shortcut: "Ctrl+F", keys: ["ctrl+f", "ctrl+e", "f3"], global: true, run: () => ui.focusSearch++ },

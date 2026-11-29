@@ -92,3 +92,18 @@ export function stem(name: string): string {
   const i = name.lastIndexOf(".");
   return i > 0 ? name.slice(0, i) : name;
 }
+
+/** "Just now", "5 min ago", "Yesterday", or a date. */
+export function ago(ms: number): string {
+  if (!ms) return "";
+  const diff = Date.now() - ms;
+  if (diff < 60_000) return "Just now";
+  if (diff < 3_600_000) return `${Math.floor(diff / 60_000)} min ago`;
+  const d = new Date(ms);
+  const now = new Date();
+  const startToday = new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
+  if (ms >= startToday) return `${Math.floor(diff / 3_600_000)} hr ago`;
+  if (ms >= startToday - 86_400_000) return "Yesterday";
+  if (diff < 7 * 86_400_000) return d.toLocaleDateString(undefined, { weekday: "long" });
+  return dateFmt.format(d);
+}

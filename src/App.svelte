@@ -2,9 +2,10 @@
   import { onMount } from "svelte";
   import { listen } from "@tauri-apps/api/event";
   import { getCurrentWebview } from "@tauri-apps/api/webview";
+  import { getCurrentWindow } from "@tauri-apps/api/window";
   import { api } from "./lib/api";
   import {
-    activeTab, app, dialogs, nav, openTab, refreshDrives, savedTabs, settings, sys, toast, ui,
+    activeTab, app, dialogs, editor, HOME, nav, openTab, refreshDrives, savedTabs, settings, settleEditor, sys, ui,
   } from "./lib/store.svelte";
   import { applyTheme } from "./lib/theme";
   import { comboOf, commands } from "./lib/commands";
@@ -23,6 +24,7 @@
   import Settings from "./lib/components/Settings.svelte";
   import BulkRename from "./lib/components/BulkRename.svelte";
   import Properties from "./lib/components/Properties.svelte";
+  import Home from "./lib/components/Home.svelte";
 
   let ready = $state(false);
   const tab = $derived(app.tabs[app.active]);
@@ -44,8 +46,9 @@
         for (const p of saved.paths) openTab(p, false);
         app.active = Math.min(saved.active, app.tabs.length - 1);
       } else {
-        openTab(sys.home || places[0]?.path || "C:\\");
+        openTab(HOME);
       }
+      api.learningSettings(!settings.learn, settings.recentScope).catch(() => {});
       ready = true;
       // Not requestAnimationFrame: it doesn't fire while the window is hidden.
       setTimeout(() => {
@@ -85,6 +88,18 @@
       })
       .then((un) => cleanups.push(un));
 
+    // Don't lose unsaved edits when the window closes.
+    getCurrentWindow()
+      .onCloseRequested(async (event) => {
+        if (!editor.dirty) return;
+        event.preventDefault();
+        if (await settleEditor()) {
+          editor.dirty = false;
+          getCurrentWindow().destroy();
+        }
+      })
+      .then((un) => cleanups.push(un));
+
     const onFocus = () => refreshDrives();
     window.addEventListener("focus", onFocus);
     cleanups.push(() => window.removeEventListener("focus", onFocus));
@@ -102,8 +117,11 @@
     if (ui.menu) return;
     const combo = comboOf(e);
     const typing = isTyping(e.target);
+    // Inside the code editor, only tab and window shortcuts pass through.
+    const inEditor = !!(e.target as HTMLElement | null)?.closest?.(".cm-editor");
     for (const c of commands()) {
       if (c.keys?.includes(combo)) {
+        if (inEditor && !(c.id.startsWith("tab.") || c.id === "palette" || c.id === "settings")) return;
         if (typing && !c.global) return;
         if (typing && c.id === "select.all") return;
         e.preventDefault();
@@ -151,9 +169,13 @@
         <Toolbar {tab} />
         <div class="content">
           {#key tab.id}
-            <FileView {tab} />
+            {#if tab.path === HOME && !tab.search}
+              <Home {tab} />
+            {:else}
+              <FileView {tab} />
+            {/if}
           {/key}
-          {#if settings.preview}
+          {#if editor.path || (settings.preview && tab.path !== HOME)}
             <Preview {tab} />
           {/if}
         </div>
@@ -215,6 +237,7 @@
     overflow: hidden;
   }
   .content {
+    position: relative;
     flex: 1;
     min-height: 0;
     display: flex;

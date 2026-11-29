@@ -1,7 +1,7 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { Plus, X, Minus, Square, Copy, Search } from "@lucide/svelte";
-  import { app, closeTab, openTab, persistTabs, sys, ui } from "../store.svelte";
+  import { Plus, X, Minus, Square, Copy, Search, House, Clock, Sparkles } from "@lucide/svelte";
+  import { app, closeTab, HOME, openTab, persistTabs, sys, ui } from "../store.svelte";
   import FileIcon from "./FileIcon.svelte";
   import { onMount } from "svelte";
 
@@ -60,7 +60,7 @@
   }
 
   function newTab() {
-    openTab(app.tabs[app.active]?.path || sys.home);
+    openTab(HOME);
   }
 </script>
 
@@ -86,6 +86,9 @@
         <span class="tab-icon">
           {#if tab.search}
             <Search size={14} />
+          {:else if tab.virtual}
+            {@const VIcon = tab.path === "quill:recent" ? Clock : tab.path === "quill:foryou" ? Sparkles : House}
+            <VIcon size={14} />
           {:else}
             <FileIcon name={tab.title} dir size={16} />
           {/if}
@@ -159,8 +162,8 @@
     height: 34px;
     padding: 0 6px 0 12px;
     min-width: 72px;
-    max-width: 220px;
-    flex: 0 1 200px;
+    width: 200px;
+    flex: 0 1 auto;
     border-radius: 8px 8px 0 0;
     color: var(--text-2);
     transition: background 0.12s;

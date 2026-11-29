@@ -8,6 +8,8 @@ export type Entry = {
   /** created (ms) */ c: number;
   /** attribute bits */ a: number;
   /** parent folder, search results only */ p?: string;
+  /** note, e.g. why it's recommended (virtual folders) */ r?: string;
+  /** when opened or added (virtual folders) */ t?: number;
 };
 
 export const ATTR = { hidden: 1, system: 2, readonly: 4, link: 8 } as const;
@@ -81,6 +83,13 @@ export type Policy = "replace" | "skip" | "keepBoth";
 export type Handler = { id: number; name: string; icon: string | null; recommended: boolean };
 export type DirSize = { bytes: number; files: number; folders: number; done: boolean };
 export type TextPreview = { text: string; truncated: boolean; binary: boolean };
+export type EditDoc = {
+  text: string;
+  encoding: "utf8" | "utf8bom" | "utf16le";
+  eol: "crlf" | "lf";
+  modified: number;
+  readonly: string | null;
+};
 export type SearchBatch = { entries: Entry[]; done: boolean; scanned: number };
 
 export const isWindows = typeof navigator !== "undefined" && navigator.userAgent.includes("Windows");
@@ -172,4 +181,14 @@ export const api = {
   pluginsDir: () => invoke<string>("plugins_dir"),
   listPlugins: () => invoke<any[]>("list_plugins"),
   showWindow: () => invoke<void>("show_window"),
+  readForEdit: (path: string) => invoke<EditDoc>("read_for_edit", { path }),
+  saveText: (path: string, text: string, encoding: string, eol: string, expected: number, force: boolean) =>
+    invoke<number>("save_text", { path, text, encoding, eol, expected, force }),
+  track: (path: string, dir: boolean) => invoke<void>("track", { path, dir }).catch(() => {}),
+  recommended: (limit: number, exclude: string[] = []) =>
+    invoke<Entry[]>("recommended", { limit, tz: -new Date().getTimezoneOffset(), exclude }),
+  recent: (limit: number, includeWindows: boolean) => invoke<Entry[]>("recent", { limit, includeWindows }),
+  learningSettings: (paused: boolean, scope: string) => invoke<void>("learning_settings", { paused, scope }),
+  forgetItem: (path: string) => invoke<void>("forget_item", { path }),
+  clearHistory: () => invoke<void>("clear_history"),
 };

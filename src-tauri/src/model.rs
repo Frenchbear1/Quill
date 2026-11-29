@@ -8,7 +8,7 @@ pub const A_LINK: u8 = 8;
 
 /// One directory entry. Field names are single letters so a 100k-file
 /// folder stays small when it crosses the IPC bridge.
-#[derive(Debug, Clone, Serialize)]
+#[derive(Debug, Clone, Serialize, Default)]
 pub struct Entry {
     /// file name
     pub n: String,
@@ -25,6 +25,12 @@ pub struct Entry {
     /// parent folder (only set for search results)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub p: Option<String>,
+    /// a short note, e.g. why it's recommended (virtual folders only)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub r: Option<String>,
+    /// when it was opened or added, unix ms (virtual folders only)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub t: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]

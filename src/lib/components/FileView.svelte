@@ -1,7 +1,7 @@
 <script lang="ts">
   import { ChevronUp, ChevronDown, FolderOpen, TriangleAlert, SearchX } from "@lucide/svelte";
   import { ATTR, type Entry } from "../api";
-  import { date, extOf, size as fmtSize, stem } from "../fmt";
+  import { ago, date, extOf, size as fmtSize, stem } from "../fmt";
   import { thumbExts, typeName } from "../filetypes";
   import { entryKey, entryPath, settings, ui, type Tab } from "../store.svelte";
   import {
@@ -372,7 +372,7 @@
       {#if showModified}
         <button class="h" style:width="{widths.modified}px" onclick={() => setSort("modified")}>
           <span class="grip" role="separator" onpointerdown={(e) => resizeCol(e, "modified")}></span>
-          Date modified {#if sortIcon("modified")}{@const I = sortIcon("modified")}<I size={12} />{/if}
+          {tab.virtual ? (tab.path === "quill:recent" ? "Opened or added" : "Why") : "Date modified"} {#if !tab.virtual && sortIcon("modified")}{@const I = sortIcon("modified")}<I size={12} />{/if}
         </button>
       {/if}
       {#if showType}
@@ -402,7 +402,7 @@
     onkeydown={onKeyCapture}
     onpointerdown={onBackgroundPointerDown}
     oncontextmenu={onBackgroundContext}
-    data-drop-path={tab.search ? undefined : tab.path}
+    data-drop-path={tab.search || tab.virtual ? undefined : tab.path}
   >
     <div class="space" style:height="{contentH}px">
       <div
@@ -450,10 +450,15 @@
                   <input class="rename" data-dir={entry.d ? "1" : "0"} use:renameMount={entry.n} onkeydown={(e) => renameKey(e, entry)} onblur={(e) => commitRename(tab, entry, e.currentTarget.value)} onpointerdown={(e) => e.stopPropagation()} spellcheck="false" />
                 {:else}
                   <span class="label">{settings.showExtensions || entry.d ? entry.n : stem(entry.n)}</span>
+                  {#if entry.r === "New"}<span class="pill">New</span>{/if}
                   {#if entry.p}<span class="where">{entry.p}</span>{/if}
                 {/if}
               </div>
-              {#if showModified}<div class="c muted num" style:width="{widths.modified}px">{date(entry.m)}</div>{/if}
+              {#if showModified}
+                <div class="c muted num" style:width="{widths.modified}px" title={entry.r && tab.path === "quill:foryou" ? entry.r : undefined}>
+                  {tab.path === "quill:foryou" ? entry.r : tab.path === "quill:recent" ? ago(entry.t ?? entry.m) : date(entry.m)}
+                </div>
+              {/if}
               {#if showType}<div class="c muted" style:width="{widths.type}px">{typeName(entry)}</div>{/if}
               <div class="c muted num right" style:width="{widths.size}px">{entry.d ? "" : fmtSize(entry.s)}</div>
             {/if}
@@ -489,6 +494,14 @@
             <p class="big">Nothing matches “{tab.search.query}”</p>
             <p class="muted">Try fewer words, or a wildcard like <code>*.pdf</code>.</p>
           {/if}
+        {:else if tab.path === "quill:recent"}
+          <FolderOpen size={28} />
+          <p class="big">Nothing recent yet</p>
+          <p class="muted">New downloads and files you open will show up here.</p>
+        {:else if tab.path === "quill:foryou"}
+          <FolderOpen size={28} />
+          <p class="big">No recommendations yet</p>
+          <p class="muted">As you open files and folders, Quill learns what you use and recommends it here.</p>
         {:else if tab.filter}
           <SearchX size={28} />
           <p class="big">No items here match “{tab.filter}”</p>
@@ -659,6 +672,16 @@
   .label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .pill {
+    flex: none;
+    padding: 0 6px;
+    border-radius: 8px;
+    background: var(--sel);
+    color: var(--ink);
+    font-size: var(--t-xs);
+    font-weight: 700;
+    line-height: 16px;
   }
   .where {
     color: var(--text-3);

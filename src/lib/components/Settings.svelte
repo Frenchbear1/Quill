@@ -1,7 +1,7 @@
 <script lang="ts">
   import { FolderOpen, RefreshCw } from "@lucide/svelte";
   import { api } from "../api";
-  import { refreshAll, saveSettings, settings, sys, toast, ui, type Settings } from "../store.svelte";
+  import { confirmDialog, refreshAll, saveSettings, settings, sys, toast, ui, type Settings } from "../store.svelte";
   import { applyTheme } from "../theme";
   import { loadPluginManifests, plugins } from "../plugins.svelte";
   import Modal from "./Modal.svelte";
@@ -13,6 +13,22 @@
     saveSettings();
     applyTheme();
     if (reload) refreshAll();
+    if (key === "learn" || key === "recentScope") {
+      api.learningSettings(!settings.learn, settings.recentScope).catch((e) => toast(String(e), "error"));
+    }
+  }
+
+  async function clearHistory() {
+    const ok = await confirmDialog(
+      "Clear history?",
+      "Quill will forget what you've opened and the new files it noticed. Your files aren't touched.",
+      "Clear history",
+      true,
+    );
+    if (!ok) return;
+    await api.clearHistory();
+    refreshAll();
+    toast("History cleared", "success");
   }
 </script>
 
@@ -58,6 +74,26 @@
     <label class="toggle"><span>Keep folders above files</span><input type="checkbox" checked={settings.foldersFirst} onchange={(e) => set("foldersFirst", e.currentTarget.checked, true)} /></label>
     <label class="toggle"><span>Ask before moving items to the Recycle Bin</span><input type="checkbox" checked={settings.confirmDelete} onchange={(e) => set("confirmDelete", e.currentTarget.checked)} /></label>
     <label class="toggle"><span>Reopen my tabs when Quill starts</span><input type="checkbox" checked={settings.restoreTabs} onchange={(e) => set("restoreTabs", e.currentTarget.checked)} /></label>
+  </section>
+
+  <section>
+    <h3>Recent and recommended</h3>
+    <label class="toggle"><span>Learn from what I open</span><input type="checkbox" checked={settings.learn} onchange={(e) => set("learn", e.currentTarget.checked)} /></label>
+    <div class="row">
+      <span>Watch for new files in</span>
+      <select class="field select" value={settings.recentScope} onchange={(e) => set("recentScope", e.currentTarget.value as Settings["recentScope"])}>
+        <option value="folders">Downloads, Desktop and Documents</option>
+        <option value="drives">Every drive</option>
+        <option value="off">Nowhere</option>
+      </select>
+    </div>
+    {#if sys.platform === "windows"}
+      <label class="toggle"><span>Include files I open in other apps</span><input type="checkbox" checked={settings.recentFromWindows} onchange={(e) => set("recentFromWindows", e.currentTarget.checked, true)} /></label>
+    {/if}
+    <p class="note muted">This all stays in a small file on this computer and never goes online.</p>
+    <div class="actions">
+      <button class="btn" onclick={clearHistory}>Clear history</button>
+    </div>
   </section>
 
   <section>
@@ -201,6 +237,15 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+  .select {
+    width: auto;
+    max-width: 260px;
+    padding: 0 6px;
+  }
+  .note {
+    margin: 4px 0 10px;
+    font-size: var(--t-sm);
   }
   .about {
     margin: 18px 0 0;

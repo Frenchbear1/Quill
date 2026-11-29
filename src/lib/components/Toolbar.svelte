@@ -65,7 +65,9 @@
     ]);
   }
 
-  const placeholder = $derived(`Search ${tab.search ? tab.search.root.split(/[\\/]/).filter(Boolean).pop() ?? "" : tab.title}`);
+  const placeholder = $derived(
+    tab.path === "quill:home" ? "Search your files" : `Search ${tab.search ? tab.search.root.split(/[\\/]/).filter(Boolean).pop() ?? "" : tab.title}`,
+  );
 </script>
 
 <div class="toolbar">
@@ -76,7 +78,7 @@
     <button class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward" disabled={!tab.forward.length} onclick={() => tab.goForward()}>
       <ArrowRight size={17} />
     </button>
-    <button class="icon-btn" title="Up (Alt+Up)" aria-label="Up" disabled={!tab.search && !dirname(tab.path)} onclick={() => goUp(tab)}>
+    <button class="icon-btn" title="Up (Alt+Up)" aria-label="Up" disabled={tab.virtual || (!tab.search && !dirname(tab.path))} onclick={() => goUp(tab)}>
       <ArrowUp size={17} />
     </button>
     <button class="icon-btn" title="Refresh (F5)" aria-label="Refresh" onclick={() => tab.load()}>
@@ -106,7 +108,9 @@
       <button class="clear" aria-label="Clear search" onclick={clearSearch}><X size={13} /></button>
     {/if}
     {#if searchFocused && tab.filter.trim() && !tab.search}
-      <div class="hint">Showing matches in this folder. Press <kbd>Enter</kbd> to search all subfolders too.</div>
+      <div class="hint">
+        {#if tab.virtual}Press <kbd>Enter</kbd> to search everything in your user folder.{:else}Showing matches in this folder. Press <kbd>Enter</kbd> to search all subfolders too.{/if}
+      </div>
     {/if}
   </div>
 

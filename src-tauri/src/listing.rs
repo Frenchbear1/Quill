@@ -70,7 +70,7 @@ pub fn read_dir_raw(path: &str) -> Result<Vec<Entry>, String> {
                 m: filetime_ms(data.ftLastWriteTime.dwHighDateTime, data.ftLastWriteTime.dwLowDateTime),
                 c: filetime_ms(data.ftCreationTime.dwHighDateTime, data.ftCreationTime.dwLowDateTime),
                 a,
-                p: None,
+                ..Default::default()
             });
         }
         if let Err(e) = unsafe { FindNextFileW(handle, &mut data) } {
@@ -131,7 +131,7 @@ pub fn read_dir_raw(path: &str) -> Result<Vec<Entry>, String> {
                 a |= A_READONLY;
             }
         }
-        out.push(Entry { n: name, d, s, m, c, a, p: None });
+        out.push(Entry { n: name, d, s, m, c, a, ..Default::default() });
     }
     Ok(out)
 }

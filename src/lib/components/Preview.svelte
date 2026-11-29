@@ -1,9 +1,10 @@
 <script lang="ts">
-  import { ExternalLink } from "@lucide/svelte";
+  import { ExternalLink, Pencil, Save, Maximize2, Minimize2, X } from "@lucide/svelte";
   import { api, fileUrl, nextId, type DirSize, type Entry } from "../api";
   import { count, fullDate, size } from "../fmt";
   import { hljsLanguage, previewKind, typeName } from "../filetypes";
-  import { entryPath, saveSettings, settings, type Tab } from "../store.svelte";
+  import { closeEditor, editor, entryPath, openEditor, saveSettings, settings, type Tab } from "../store.svelte";
+  import Editor from "./Editor.svelte";
   import FileIcon from "./FileIcon.svelte";
   import { openEntry } from "../actions";
 
@@ -105,9 +106,23 @@
   }
 </script>
 
-<aside class="preview" style:width="{settings.previewWidth}px" aria-label="Preview">
+<aside class="preview" class:expanded={editor.path && editor.expanded} style:width="{settings.previewWidth}px" aria-label="Preview">
   <div class="grip" role="separator" aria-orientation="vertical" onpointerdown={resize}></div>
-  {#if selection.length > 1}
+  {#if editor.path}
+    <div class="edit-bar">
+      <span class="edit-name" title={editor.path}>
+        {editor.name}{#if editor.dirty}<span class="dot" title="Unsaved changes"></span>{/if}
+      </span>
+      <button class="icon-btn" title="Save (Ctrl+S)" aria-label="Save" disabled={!editor.dirty} onclick={() => editor.save?.()}><Save size={15} /></button>
+      <button class="icon-btn" title={editor.expanded ? "Back to the side pane" : "Fill the window"} aria-label="Expand" onclick={() => (editor.expanded = !editor.expanded)}>
+        {#if editor.expanded}<Minimize2 size={15} />{:else}<Maximize2 size={15} />{/if}
+      </button>
+      <button class="icon-btn" title="Stop editing" aria-label="Stop editing" onclick={() => closeEditor()}><X size={16} /></button>
+    </div>
+    {#key editor.path}
+      <Editor path={editor.path} name={editor.name} />
+    {/key}
+  {:else if selection.length > 1}
     <div class="center">
       <div class="stack">
         {#each selection.slice(0, 3) as e, i (e.n + i)}
@@ -134,7 +149,8 @@
       {:else if kind === "pdf"}
         <iframe src={fileUrl(path)} title={entry.n}></iframe>
       {:else if kind === "text" && text}
-        <pre class="code"><code>{@html text.html}</code>{#if text.truncated}<span class="more">Preview shows the first 192 KB.</span>{/if}</pre>
+        <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
+        <pre class="code" title="Double-click to edit" ondblclick={() => openEditor(path)}><code>{@html text.html}</code>{#if text.truncated}<span class="more">Preview shows the first 192 KB.</span>{/if}</pre>
       {:else}
         <div class="big-icon">
           <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={112} thumb />
@@ -167,10 +183,17 @@
         <dt>Location</dt>
         <dd class="path" title={entry.p ?? tab.path}>{entry.p ?? tab.path}</dd>
       </dl>
-      <button class="btn open" onclick={() => openEntry(tab, entry)}>
-        <ExternalLink size={14} />
-        {entry.d ? "Open folder" : "Open"}
-      </button>
+      <div class="actions">
+        <button class="btn open" onclick={() => openEntry(tab, entry)}>
+          <ExternalLink size={14} />
+          {entry.d ? "Open folder" : "Open"}
+        </button>
+        {#if kind === "text" && textState !== "binary"}
+          <button class="btn open primary" onclick={() => openEditor(path)}>
+            <Pencil size={14} /> Edit
+          </button>
+        {/if}
+      </div>
     </div>
   {:else}
     <div class="center muted">
@@ -189,6 +212,44 @@
     background: var(--surface);
     border-left: 1px solid var(--line);
     overflow: hidden;
+  }
+  .preview.expanded {
+    position: absolute;
+    inset: 0;
+    width: auto !important;
+    z-index: 6;
+    border-left: 0;
+  }
+  .edit-bar {
+    display: flex;
+    align-items: center;
+    gap: 2px;
+    height: 42px;
+    padding: 0 6px 0 14px;
+    border-bottom: 1px solid var(--line);
+    flex: none;
+  }
+  .edit-name {
+    flex: 1;
+    min-width: 0;
+    display: flex;
+    align-items: center;
+    gap: 8px;
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .dot {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: var(--ink);
+    flex: none;
+  }
+  .actions {
+    display: flex;
+    gap: 8px;
   }
   .grip {
     position: absolute;
@@ -344,7 +405,7 @@
   .code :global(.hljs-string),
   .code :global(.hljs-attr),
   .code :global(.hljs-template-tag) {
-    color: #1f8a56;
+    color: var(--hl-string);
   }
   :global([data-theme="dark"]) .code :global(.hljs-string),
   :global([data-theme="dark"]) .code :global(.hljs-attr) {

@@ -71,6 +71,15 @@
       <button class="btn" onclick={() => close(null)}>Cancel {d.mode === "copy" ? "copy" : "move"}</button>
     {/snippet}
   </Modal>
+{:else if d?.kind === "choice"}
+  <Modal title={d.title} onclose={() => close(null)}>
+    <p class="msg">{d.message}</p>
+    {#snippet footer()}
+      {#each d.choices as c}
+        <button class={c.style === "primary" ? "btn primary" : c.style === "danger" ? "btn danger" : "btn"} data-autofocus={c.style === "primary" ? "" : undefined} onclick={() => close(c.value)}>{c.label}</button>
+      {/each}
+    {/snippet}
+  </Modal>
 {:else if d?.kind === "prompt"}
   <Modal title={d.title} onclose={() => close(null)}>
     <label class="lbl">

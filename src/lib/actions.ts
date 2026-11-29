@@ -1,14 +1,14 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2,
+  ArrowDownUp, AppWindow, Columns2, EyeOff,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
-import { executableExts } from "./filetypes";
+import { executableExts, previewKind } from "./filetypes";
 import { basename, count, dirname, driveOf, join } from "./fmt";
 import {
-  activeTab, app, conflictDialog, confirmDialog, entryKey, entryPath, jobs, nav, openTab, pushUndo,
-  refreshAll, saveSettings, settings, toast, ui, undo, type MenuItem, type Tab,
+  activeTab, app, closeEditor, conflictDialog, confirmDialog, editor, entryKey, entryPath, FORYOU, jobs, nav,
+  openEditor, openTab, pushUndo, RECENT, refreshAll, saveSettings, settings, toast, ui, undo, type MenuItem, type Tab,
 } from "./store.svelte";
 import { pluginMenuItems } from "./plugins.svelte";
 
@@ -21,6 +21,7 @@ export async function openEntry(tab: Tab, e: Entry, inNewTab = false) {
     else tab.navigate(path);
     return;
   }
+  api.track(path, false);
   try {
     await api.open(path);
   } catch (err) {
@@ -39,10 +40,11 @@ export function openSelection(tab: Tab) {
 
 export function goUp(tab: Tab) {
   if (tab.search) return tab.exitSearch();
+  if (tab.virtual) return;
   const parent = dirname(tab.path);
   if (parent) {
     const from = basename(tab.path);
-    tab.navigate(parent).then(() => tab.select([from], from));
+    tab.navigate(parent, { track: false }).then(() => tab.select([from], from));
   }
 }
 
@@ -319,7 +321,8 @@ export function toggleHidden() {
   toast(settings.showHidden ? "Showing hidden items" : "Hiding hidden items");
 }
 
-export function togglePreview() {
+export async function togglePreview() {
+  if (settings.preview && editor.path && !(await closeEditor())) return;
   settings.preview = !settings.preview;
   saveSettings();
 }
@@ -390,6 +393,9 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
   if (single && !e.d && executableExts.has(e.n.split(".").pop()?.toLowerCase() ?? "") && isWindows) {
     items.push({ label: "Run as administrator", icon: Shield, run: () => api.runAsAdmin(path).catch((x) => toast(String(x), "error")) });
   }
+  if (single && !e.d && previewKind(e.n) === "text") {
+    items.push({ label: "Edit", icon: Pencil, run: () => openEditor(path) });
+  }
   if (e.p) {
     items.push({
       label: "Open file location",
@@ -411,6 +417,16 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
     items.push({ label: pinned ? "Unpin from sidebar" : "Pin to sidebar", icon: pinned ? PinOff : Pin, run: () => togglePin(path) });
     items.push({ label: "Open in terminal", icon: SquareTerminal, run: () => terminalHere(tab, e) });
   }
+  if (tab.path === RECENT || tab.path === FORYOU) {
+    items.push({
+      label: tab.path === RECENT ? "Remove from Recent" : "Don't recommend",
+      icon: EyeOff,
+      run: async () => {
+        for (const p of paths) await api.forgetItem(p);
+        tab.load(true);
+      },
+    });
+  }
   const plugin = pluginMenuItems(tab, sel);
   if (plugin.length) items.push("-", ...plugin);
   items.push("-");
@@ -423,6 +439,12 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
 
 /** Menu for empty space in the folder. */
 export function backgroundMenu(tab: Tab): MenuItem[] {
+  if (tab.virtual) {
+    return [
+      { label: "Refresh", icon: RefreshCw, shortcut: "F5", run: () => tab.load() },
+      { label: "Select all", shortcut: "Ctrl+A", run: () => selectAll(tab) },
+    ];
+  }
   const items: MenuItem[] = [
     {
       label: "View",

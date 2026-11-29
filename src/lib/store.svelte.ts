@@ -36,6 +36,9 @@ export type Settings = {
   restoreTabs: boolean;
   gridSize: number;
   pinned: string[];
+  learn: boolean;
+  recentScope: "folders" | "drives" | "off";
+  recentFromWindows: boolean;
 };
 
 const defaults: Settings = {
@@ -55,6 +58,9 @@ const defaults: Settings = {
   restoreTabs: true,
   gridSize: 112,
   pinned: [],
+  learn: true,
+  recentScope: "folders",
+  recentFromWindows: true,
 };
 
 function loadSettings(): Settings {
@@ -114,6 +120,12 @@ export type SearchState = {
   id: number;
 };
 
+export const HOME = "quill:home";
+export const RECENT = "quill:recent";
+export const FORYOU = "quill:foryou";
+const virtualTitles: Record<string, string> = { [HOME]: "Home", [RECENT]: "Recent", [FORYOU]: "Recommended" };
+export const isVirtual = (path: string) => path.startsWith("quill:");
+
 export function entryPath(tab: Tab, e: Entry): string {
   return join(e.p ?? tab.path, e.n);
 }
@@ -141,7 +153,10 @@ export class Tab {
   /** Keys of rows that should look "cut" (clipboard). */
   private gen = 0;
 
-  title = $derived(this.search ? `Search: ${this.search.query}` : basename(this.path) || "Quill");
+  virtual = $derived(isVirtual(this.path));
+  title = $derived(
+    this.search ? `Search: ${this.search.query}` : virtualTitles[this.path] ?? (basename(this.path) || "Quill"),
+  );
 
   visible: Entry[] = $derived.by(() => {
     const f = this.filter.trim().toLowerCase();
@@ -157,8 +172,9 @@ export class Tab {
     this.path = path;
   }
 
-  async navigate(path: string, opts: { history?: boolean; keepFilter?: boolean } = {}) {
+  async navigate(path: string, opts: { history?: boolean; keepFilter?: boolean; track?: boolean } = {}) {
     if (!path) return;
+    if (opts.track !== false && !isVirtual(path) && opts.history !== false) api.track(path, true);
     this.cancelSearch();
     if (opts.history !== false && this.path && this.path !== path) {
       this.back = [...this.back, this.path].slice(-100);
@@ -177,6 +193,28 @@ export class Tab {
   async load(quiet = false) {
     if (this.search) return;
     const gen = ++this.gen;
+    if (this.virtual) {
+      this.error = null;
+      if (this.path === HOME) {
+        this.entries = [];
+        this.total = 0;
+        return;
+      }
+      if (!quiet) this.loading = true;
+      try {
+        const list =
+          this.path === RECENT ? await api.recent(300, settings.recentFromWindows) : await api.recommended(120);
+        if (gen !== this.gen) return;
+        this.entries = list;
+        this.total = list.length;
+      } catch (err) {
+        if (gen === this.gen) this.error = String(err);
+      } finally {
+        if (gen === this.gen) this.loading = false;
+      }
+      api.unwatch(this.id).catch(() => {});
+      return;
+    }
     if (!quiet) this.loading = true;
     let acc: Entry[] = [];
     const firstPaint = !quiet;
@@ -235,14 +273,15 @@ export class Tab {
     if (!q) return this.cancelSearch();
     this.cancelSearch();
     const id = nextId();
-    this.search = { query: q, root: this.path, running: true, scanned: 0, id };
+    const root = this.virtual ? sys.home : this.path;
+    this.search = { query: q, root, running: true, scanned: 0, id };
     this.entries = [];
     this.selected = new Set();
     this.focus = null;
     let acc: Entry[] = [];
     let last = 0;
     try {
-      await api.search(id, this.path, q, settings.showHidden, (b) => {
+      await api.search(id, root, q, settings.showHidden, (b) => {
         if (this.search?.id !== id) return;
         acc.push(...b.entries);
         this.search.scanned = b.scanned;
@@ -324,8 +363,8 @@ export function openTab(path: string, activate = true): Tab {
 
 export function closeTab(index: number) {
   if (app.tabs.length <= 1) {
-    // Closing the last tab just resets it to home.
-    activeTab().navigate(sys.home);
+    // Closing the last tab just goes back to the Home page.
+    activeTab().navigate(HOME);
     return;
   }
   const [t] = app.tabs.splice(index, 1);
@@ -390,6 +429,17 @@ export const ui = $state({
   dragging: null as null | { count: number; label: string; x: number; y: number; target: string | null; copy: boolean },
   bulkRename: null as null | string[],
   properties: null as null | string[],
+});
+
+// ---------------------------------------------------------------- editor
+
+export const editor = $state({
+  path: "",
+  name: "",
+  dirty: false,
+  expanded: false,
+  /** set by the editor component: saves and resolves true on success */
+  save: null as null | (() => Promise<boolean>),
 });
 
 // ---------------------------------------------------------------- toasts
@@ -462,7 +512,8 @@ export function refreshAll() {
 export type DialogSpec =
   | { kind: "confirm"; title: string; message: string; confirm: string; danger?: boolean; resolve: (v: boolean) => void }
   | { kind: "conflict"; conflicts: import("./api").Conflict[]; mode: "copy" | "move"; resolve: (v: import("./api").Policy | null) => void }
-  | { kind: "prompt"; title: string; label: string; value: string; confirm: string; resolve: (v: string | null) => void };
+  | { kind: "prompt"; title: string; label: string; value: string; confirm: string; resolve: (v: string | null) => void }
+  | { kind: "choice"; title: string; message: string; choices: { label: string; value: string; style?: "primary" | "danger" }[]; resolve: (v: string | null) => void };
 
 export const dialogs: { current: DialogSpec | null } = $state({ current: null });
 
@@ -482,4 +533,46 @@ export function promptDialog(title: string, label: string, value: string, confir
   return new Promise<string | null>((resolve) => {
     dialogs.current = { kind: "prompt", title, label, value, confirm, resolve };
   });
+}
+
+export function choiceDialog(title: string, message: string, choices: { label: string; value: string; style?: "primary" | "danger" }[]) {
+  return new Promise<string | null>((resolve) => {
+    dialogs.current = { kind: "choice", title, message, choices, resolve };
+  });
+}
+
+/** If the editor has unsaved changes, ask what to do. Resolves false to cancel. */
+export async function settleEditor(): Promise<boolean> {
+  if (!editor.path || !editor.dirty) return true;
+  const choice = await choiceDialog(
+    `Save changes to ${editor.name}?`,
+    "Your changes will be lost if you don't save them.",
+    [
+      { label: "Cancel", value: "cancel" },
+      { label: "Don't save", value: "discard" },
+      { label: "Save", value: "save", style: "primary" },
+    ],
+  );
+  if (choice === "save") return (await editor.save?.()) ?? false;
+  return choice === "discard";
+}
+
+export async function closeEditor(force = false) {
+  if (!force && !(await settleEditor())) return false;
+  editor.path = "";
+  editor.name = "";
+  editor.dirty = false;
+  editor.expanded = false;
+  editor.save = null;
+  return true;
+}
+
+export async function openEditor(path: string) {
+  if (editor.path === path) return;
+  if (!(await closeEditor())) return;
+  editor.path = path;
+  editor.name = basename(path);
+  editor.dirty = false;
+  settings.preview = true;
+  api.track(path, false);
 }

@@ -55,6 +55,12 @@
   --danger: #c4314b;
   --ok: #1f8a56;
   --scrim: rgba(20, 16, 40, 0.28);
+  --hl-keyword: var(--ink);
+  --hl-string: #1f8a56;
+  --hl-number: #c2571a;
+  --hl-func: #2f6fd6;
+  --hl-type: #a1459e;
+  --hl-prop: #0f7a8a;
 }
 
 /* ---- dark (ink) ---- */
@@ -84,6 +90,12 @@
   --danger: #ff6b81;
   --ok: #4fd08f;
   --scrim: rgba(0, 0, 0, 0.45);
+  --hl-keyword: var(--ink);
+  --hl-string: #7ad8a4;
+  --hl-number: #f2a66b;
+  --hl-func: #8cb8ff;
+  --hl-type: #e39ae0;
+  --hl-prop: #6fd3e0;
 }
 
 /* Mica: let the Windows backdrop show through the chrome. */
