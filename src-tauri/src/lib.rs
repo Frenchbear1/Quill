@@ -1,0 +1,121 @@
+//! Quill: a lightweight, polished file explorer.
+
+mod commands;
+mod listing;
+mod model;
+mod ops;
+mod platform;
+mod protocol;
+mod search;
+mod watcher;
+#[cfg(windows)]
+mod win;
+
+use std::collections::HashMap;
+use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, AtomicU64};
+use std::sync::{Arc, Mutex};
+use tauri::Manager;
+
+pub struct AppState {
+    pub watchers: watcher::Watchers,
+    pub ops: ops::Ops,
+    pub list_gens: Mutex<HashMap<u32, Arc<AtomicU64>>>,
+    pub mica: AtomicBool,
+    pub clip: Mutex<(Vec<String>, bool)>,
+}
+
+impl AppState {
+    pub fn latest_gen(&self, view: u32) -> Arc<AtomicU64> {
+        self.list_gens.lock().unwrap().entry(view).or_default().clone()
+    }
+}
+
+pub fn plugins_dir(app: &tauri::AppHandle) -> PathBuf {
+    app.path()
+        .app_data_dir()
+        .unwrap_or_else(|_| std::env::temp_dir().join("Quill"))
+        .join("plugins")
+}
+
+#[cfg_attr(mobile, tauri::mobile_entry_point)]
+pub fn run() {
+    let pool = Arc::new(protocol::Pool::new(3));
+
+    tauri::Builder::default()
+        .manage(AppState {
+            watchers: watcher::Watchers::default(),
+            ops: ops::Ops::default(),
+            list_gens: Mutex::new(HashMap::new()),
+            mica: AtomicBool::new(false),
+            clip: Mutex::new((Vec::new(), false)),
+        })
+        .register_asynchronous_uri_scheme_protocol("quill", move |ctx, request, responder| {
+            let dir = plugins_dir(ctx.app_handle());
+            let pool = pool.clone();
+            pool.run(Box::new(move || {
+                responder.respond(protocol::handle(&dir, &request));
+            }));
+        })
+        .setup(|app| {
+            let state = app.state::<AppState>();
+            state.watchers.start_pump(app.handle().clone());
+            if let Some(window) = app.get_webview_window("main") {
+                #[cfg(windows)]
+                {
+                    use tauri::window::{Effect, EffectsBuilder};
+                    if win::system::build_number() >= 22000
+                        && window.set_effects(EffectsBuilder::new().effect(Effect::Mica).build()).is_ok()
+                    {
+                        state.mica.store(true, std::sync::atomic::Ordering::Relaxed);
+                    }
+                    if let Some(hwnd) = win::hwnd_of(&window) {
+                        win::menu::install(hwnd);
+                    }
+                }
+                #[cfg(not(windows))]
+                let _ = &window;
+            }
+            Ok(())
+        })
+        .invoke_handler(tauri::generate_handler![
+            commands::sys_info,
+            commands::places,
+            commands::drives,
+            commands::list_dir,
+            commands::stat,
+            commands::suggest_dirs,
+            commands::watch,
+            commands::unwatch,
+            commands::search,
+            commands::cancel_op,
+            commands::conflicts,
+            commands::transfer,
+            commands::delete_items,
+            commands::restore_items,
+            commands::rename_item,
+            commands::bulk_rename,
+            commands::create_item,
+            commands::dir_size,
+            commands::read_text,
+            commands::write_text,
+            commands::open_path,
+            commands::run_as_admin,
+            commands::open_with_list,
+            commands::open_with_invoke,
+            commands::open_with_dialog,
+            commands::native_properties,
+            commands::native_menu,
+            commands::open_terminal,
+            commands::clipboard_set,
+            commands::clipboard_get,
+            commands::clipboard_clear,
+            commands::clipboard_has,
+            commands::plugins_dir,
+            commands::list_plugins,
+            commands::quit,
+            commands::show_window,
+        ])
+        .run(tauri::generate_context!())
+        .expect("error while running Quill");
+}
