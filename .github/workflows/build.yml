@@ -59,22 +59,40 @@ jobs:
       - name: Smoke test (launch, screenshot, memory)
         shell: pwsh
         run: |
-          $p = Start-Process -FilePath out/Quill-portable.exe -PassThru
-          Start-Sleep -Seconds 12
-          if ($p.HasExited) { throw "Quill exited right after starting (code $($p.ExitCode))" }
           Add-Type -AssemblyName System.Windows.Forms, System.Drawing
-          $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
-          $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
-          $g = [System.Drawing.Graphics]::FromImage($bmp)
-          $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
           New-Item -ItemType Directory -Force smoke | Out-Null
-          $bmp.Save("smoke/windows.png")
-          $quill = (Get-Process -Id $p.Id).WorkingSet64 / 1MB
-          $views = (Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Measure-Object WorkingSet64 -Sum).Sum / 1MB
-          $private = (Get-Process -Id $p.Id).PrivateMemorySize64 / 1MB
-          "quill.exe working set: {0:N1} MB (private {1:N1} MB)" -f $quill, $private | Tee-Object smoke/memory.txt
-          "WebView2 processes working set: {0:N1} MB" -f $views | Tee-Object -Append smoke/memory.txt
-          Stop-Process -Id $p.Id -Force
+          function Measure-Quill($label, $extraArgs) {
+            if ($extraArgs) { $env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS = $extraArgs } else { Remove-Item Env:WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS -ErrorAction SilentlyContinue }
+            $p = Start-Process -FilePath out/Quill-portable.exe -PassThru
+            Start-Sleep -Seconds 14
+            if ($p.HasExited) { throw "Quill exited right after starting (code $($p.ExitCode))" }
+            $q = Get-Process -Id $p.Id
+            $views = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+            $vPriv = ($views | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+            $vWs = ($views | Measure-Object WorkingSet64 -Sum).Sum / 1MB
+            "[$label] quill.exe private {0:N1} MB | WebView2 x{1} private {2:N1} MB (working set {3:N1} MB) | total private {4:N1} MB" -f ($q.PrivateMemorySize64/1MB), $views.Count, $vPriv, $vWs, (($q.PrivateMemorySize64/1MB) + $vPriv) | Tee-Object -Append smoke/memory.txt
+            if ($label -eq "default") {
+              $b = [System.Windows.Forms.Screen]::PrimaryScreen.Bounds
+              $bmp = New-Object System.Drawing.Bitmap $b.Width, $b.Height
+              $g = [System.Drawing.Graphics]::FromImage($bmp)
+              $g.CopyFromScreen($b.Location, [System.Drawing.Point]::Empty, $b.Size)
+              $bmp.Save("smoke/windows.png")
+              $codec = [System.Drawing.Imaging.ImageCodecInfo]::GetImageEncoders() | Where-Object { $_.MimeType -eq "image/jpeg" }
+              $ep = New-Object System.Drawing.Imaging.EncoderParameters 1
+              $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 70L
+              $bmp.Save("smoke/windows.jpg", $codec, $ep)
+              "SCREENSHOT-BEGIN"
+              [Convert]::ToBase64String([IO.File]::ReadAllBytes("smoke/windows.jpg"))
+              "SCREENSHOT-END"
+            }
+            Stop-Process -Id $p.Id -Force
+            Start-Sleep -Seconds 3
+            Get-Process msedgewebview2 -ErrorAction SilentlyContinue | Stop-Process -Force -ErrorAction SilentlyContinue
+            Start-Sleep -Seconds 2
+          }
+          Measure-Quill "default" $null
+          Measure-Quill "lean" "--renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --no-pings --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,Translate,OptimizationHints,MediaRouter"
+          Measure-Quill "lean-nogpu" "--disable-gpu --renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --no-pings --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,Translate,OptimizationHints,MediaRouter"
 
       - uses: actions/upload-artifact@v4
         with:
