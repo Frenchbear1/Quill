@@ -167,8 +167,8 @@
 <style>
   .address {
     position: relative;
-    flex: 1;
-    min-width: 0;
+    flex: 1 1 auto;
+    min-width: 150px;
     height: 32px;
     border-radius: var(--r-md);
     background: var(--surface-2);

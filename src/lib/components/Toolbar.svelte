@@ -111,10 +111,10 @@
   </div>
 
   <div class="views">
-    <button class="icon-btn" title="New folder (Ctrl+Shift+N)" aria-label="New folder" onclick={() => createItem(tab, true)}>
+    <button class="icon-btn spare" title="New folder (Ctrl+Shift+N)" aria-label="New folder" onclick={() => createItem(tab, true)}>
       <FolderPlus size={16} />
     </button>
-    <button class="icon-btn" title="Sort" aria-label="Sort" onclick={sortMenu}><ArrowDownUp size={16} /></button>
+    <button class="icon-btn spare" title="Sort" aria-label="Sort" onclick={sortMenu}><ArrowDownUp size={16} /></button>
     <div class="seg" role="radiogroup" aria-label="View">
       <button class="icon-btn" class:on={settings.view === "details"} title="Details (Ctrl+Shift+6)" aria-label="Details view" onclick={() => setView("details")}>
         <List size={16} />
@@ -134,6 +134,7 @@
 
 <style>
   .toolbar {
+    container-type: inline-size;
     display: flex;
     align-items: center;
     gap: 8px;
@@ -163,6 +164,8 @@
     align-items: center;
     gap: 6px;
     width: 240px;
+    min-width: 132px;
+    flex: 0 1 auto;
     height: 32px;
     padding: 0 6px 0 10px;
     border-radius: var(--r-md);
@@ -235,13 +238,24 @@
       transform: rotate(360deg);
     }
   }
-  @media (max-width: 900px) {
+  /* The path bar gets priority; extras fold away as the toolbar narrows
+     (they're all in the right-click menu and the command palette too). */
+  @container (max-width: 860px) {
     .search,
     .search.active {
-      width: 170px;
+      width: 190px;
     }
+    .spare {
+      display: none;
+    }
+  }
+  @container (max-width: 700px) {
     .seg {
       display: none;
+    }
+    .search,
+    .search.active {
+      width: 150px;
     }
   }
 </style>
