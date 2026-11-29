@@ -10,9 +10,12 @@ export type Entry = {
   /** parent folder, search results only */ p?: string;
   /** note, e.g. why it's recommended (virtual folders) */ r?: string;
   /** when opened or added (virtual folders) */ t?: number;
+  /** best page for a content hit */ g?: number;
+  /** how many pages/parts matched */ h?: number;
+  /** pages with matches */ pg?: number[];
 };
 
-export const ATTR = { hidden: 1, system: 2, readonly: 4, link: 8 } as const;
+export const ATTR = { hidden: 1, system: 2, readonly: 4, link: 8, cloud: 16 } as const;
 
 export type SortKey = "name" | "modified" | "created" | "size" | "type";
 
@@ -89,6 +92,25 @@ export type EditDoc = {
   eol: "crlf" | "lf";
   modified: number;
   readonly: string | null;
+};
+export type Shell = { id: string; name: string; program: string };
+export type TermMsg = { kind: "data"; data: string } | { kind: "exit"; code: number };
+export type IndexStatus = {
+  state: "off" | "scanning" | "indexing" | "ready" | "";
+  done: number;
+  total: number;
+  docs: number;
+  bytes: number;
+  roots: string[];
+};
+export type ContentQuery = {
+  text: string;
+  mode: "any" | "all" | "phrase" | "near" | "boolean";
+  near: number;
+  where: "any" | "heads" | "captions" | "body";
+  matchCase: boolean;
+  scope: string;
+  limit: number;
 };
 export type SearchBatch = { entries: Entry[]; done: boolean; scanned: number };
 
@@ -191,4 +213,21 @@ export const api = {
   learningSettings: (paused: boolean, scope: string) => invoke<void>("learning_settings", { paused, scope }),
   forgetItem: (path: string) => invoke<void>("forget_item", { path }),
   clearHistory: () => invoke<void>("clear_history"),
+  termShells: () => invoke<Shell[]>("term_shells"),
+  termSpawn(id: number, shell: string, cwd: string, command: string | null, cols: number, rows: number, onData: (m: TermMsg) => void) {
+    const ch = new Channel<TermMsg>();
+    ch.onmessage = onData;
+    return invoke<string>("term_spawn", { id, shell, cwd, command, cols, rows, onData: ch });
+  },
+  termWrite: (id: number, data: string) => invoke<void>("term_write", { id, data }),
+  termResize: (id: number, cols: number, rows: number) => invoke<void>("term_resize", { id, cols, rows }),
+  termKill: (id: number) => invoke<void>("term_kill", { id }),
+  termAdmin: (shell: string, cwd: string, command: string | null) => invoke<void>("term_admin", { shell, cwd, command }),
+  restartAsAdmin: () => invoke<void>("restart_as_admin"),
+  isAdmin: () => invoke<boolean>("is_admin"),
+  indexConfigure: (enabled: boolean, extra: string[]) => invoke<string[]>("index_configure", { enabled, extra }),
+  indexStatus: () => invoke<IndexStatus>("index_status"),
+  indexRebuild: () => invoke<void>("index_rebuild"),
+  contentSearch: (query: ContentQuery) =>
+    invoke<{ entries: Entry[]; ms: number; terms: string[] }>("content_search", { query }),
 };

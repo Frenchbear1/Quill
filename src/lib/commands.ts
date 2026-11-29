@@ -6,8 +6,9 @@ import {
   togglePreview,
 } from "./actions";
 import {
-  activeTab, app, closeTab, FORYOU, HOME, openTab, persistTabs, RECENT, reopenClosedTab, sys, ui, undo,
+  activeTab, app, closeTab, FORYOU, HOME, openTab, persistTabs, RECENT, reopenClosedTab, settings, sys, ui, undo,
 } from "./store.svelte";
+import { runPreset, toggleTerminal } from "./term/terms.svelte";
 
 export type Command = {
   id: string;
@@ -54,7 +55,9 @@ export function commands(): Command[] {
     { id: "view.details", title: "Details view", shortcut: "Ctrl+Shift+6", keys: ["ctrl+shift+6", "ctrl+shift+^"], global: true, run: () => setView("details") },
     { id: "view.grid", title: "Grid view", shortcut: "Ctrl+Shift+2", keys: ["ctrl+shift+2", "ctrl+shift+@"], global: true, run: () => setView("grid") },
     { id: "props", title: "Properties", shortcut: "Alt+Enter", keys: ["alt+enter"], run: () => (ui.properties = tab.selectedPaths().length ? tab.selectedPaths() : [tab.path]) },
-    { id: "terminal", title: "Open in terminal", shortcut: "Ctrl+`", keys: ["ctrl+`"], global: true, run: () => terminalHere(tab) },
+    { id: "terminal", title: "Show or hide the terminal", shortcut: "Ctrl+`", keys: ["ctrl+`"], global: true, run: toggleTerminal },
+    { id: "terminal.new", title: "New terminal here", shortcut: "Ctrl+Shift+`", keys: ["ctrl+shift+`", "ctrl+shift+~"], global: true, run: () => terminalHere(tab) },
+    ...settings.termPresets.map((p) => ({ id: `preset.${p.id}`, title: `Run preset: ${p.name || p.command}`, run: () => runPreset(p) })),
     { id: "pin", title: "Pin or unpin this folder", shortcut: "Ctrl+D", keys: ["ctrl+d"], global: true, run: () => togglePin(tab.path) },
     { id: "settings", title: "Settings", shortcut: "Ctrl+,", keys: ["ctrl+,"], global: true, run: () => (ui.settings = true) },
     ...app.tabs.slice(0, 9).map((t, i) => ({

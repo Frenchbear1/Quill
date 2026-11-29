@@ -161,7 +161,7 @@
       {/each}
       {/if}
       {#if tab.search}
-        <span class="search-tag">Search results for “{tab.search.query}”</span>
+        <span class="search-tag">Results for “{tab.search.query}”</span>
       {/if}
       <button class="fill" aria-label="Edit path" onclick={startEdit}></button>
     </div>

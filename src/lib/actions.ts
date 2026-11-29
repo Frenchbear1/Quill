@@ -11,6 +11,7 @@ import {
   openEditor, openTab, pushUndo, RECENT, refreshAll, saveSettings, settings, toast, ui, undo, type MenuItem, type Tab,
 } from "./store.svelte";
 import { pluginMenuItems } from "./plugins.svelte";
+import { newTerminal } from "./term/terms.svelte";
 
 // ---------------------------------------------------------------- opening
 
@@ -281,10 +282,19 @@ export function invertSelection(tab: Tab) {
   tab.select(tab.visible.map(entryKey).filter((k) => !tab.selected.has(k)));
 }
 
-export async function terminalHere(tab: Tab, e?: Entry) {
-  const path = e ? (e.d ? entryPath(tab, e) : e.p ?? tab.path) : tab.path;
+function folderFor(tab: Tab, e?: Entry) {
+  return e ? (e.d ? entryPath(tab, e) : e.p ?? tab.path) : tab.virtual ? "" : tab.path;
+}
+
+/** Quill's own terminal, opened right in that folder. */
+export function terminalHere(tab: Tab, e?: Entry) {
+  newTerminal({ cwd: folderFor(tab, e) || undefined });
+}
+
+/** A separate Windows Terminal / PowerShell window. */
+export async function externalTerminal(tab: Tab, e?: Entry) {
   try {
-    await api.terminal(path);
+    await api.terminal(folderFor(tab, e) || tab.path);
   } catch (err) {
     toast(String(err), "error");
   }
@@ -322,6 +332,14 @@ export function toggleHidden() {
 }
 
 export async function togglePreview() {
+  if (ui.terminalOpen && ui.rightView === "terminal") {
+    ui.rightView = "preview";
+    if (!settings.preview) {
+      settings.preview = true;
+      saveSettings();
+    }
+    return;
+  }
   if (settings.preview && editor.path && !(await closeEditor())) return;
   settings.preview = !settings.preview;
   saveSettings();
@@ -416,6 +434,7 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
     const pinned = settings.pinned.includes(path);
     items.push({ label: pinned ? "Unpin from sidebar" : "Pin to sidebar", icon: pinned ? PinOff : Pin, run: () => togglePin(path) });
     items.push({ label: "Open in terminal", icon: SquareTerminal, run: () => terminalHere(tab, e) });
+    if (isWindows) items.push({ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab, e) });
   }
   if (tab.path === RECENT || tab.path === FORYOU) {
     items.push({
@@ -467,7 +486,8 @@ export function backgroundMenu(tab: Tab): MenuItem[] {
     { label: "New text document", icon: FilePlus2, run: () => createItem(tab, false) },
     "-",
     { label: "Select all", shortcut: "Ctrl+A", run: () => selectAll(tab) },
-    { label: "Open in terminal", icon: SquareTerminal, run: () => terminalHere(tab) },
+    { label: "Open in terminal", icon: SquareTerminal, shortcut: "Ctrl+`", run: () => terminalHere(tab) },
+    ...(isWindows ? [{ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab) }] : []),
     { label: "Copy folder path", icon: ClipboardCopy, run: () => navigator.clipboard.writeText(tab.path).then(() => toast("Copied path")) },
   ];
   const pinned = settings.pinned.includes(tab.path);

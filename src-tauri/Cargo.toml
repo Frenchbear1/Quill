@@ -1,6 +1,6 @@
 [package]
 name = "quill"
-version = "0.2.0"
+version = "0.3.0"
 description = "A lightweight, polished file explorer for Windows"
 authors = ["David LaBarre"]
 license = "MIT"
@@ -23,6 +23,10 @@ notify = "8"
 trash = "5"
 dirs = "6"
 png = "0.17"
+rusqlite = { version = "0.43", features = ["bundled"] }
+portable-pty = "0.9"
+zip = { version = "9", default-features = false, features = ["deflate-flate2-zlib-rs"] }
+pdf-extract = "0.12"
 
 [target.'cfg(windows)'.dependencies]
 # Same versions Tauri already uses, so these add nothing to compile.
@@ -42,11 +46,12 @@ windows = { version = "0.61", features = [
   "Win32_UI_Shell_Common",
   "Win32_UI_WindowsAndMessaging",
   "Win32_Graphics_Gdi",
+  "Win32_System_Threading",
 ] }
 
 [profile.release]
 codegen-units = 1
 lto = true
 opt-level = 3
-panic = "abort"
+panic = "unwind" # so a bad PDF can never take Quill down with it
 strip = true

@@ -1,6 +1,8 @@
 //! Quill: a lightweight, polished file explorer.
 
 mod commands;
+mod extract;
+mod index;
 mod listing;
 mod model;
 mod ops;
@@ -8,6 +10,7 @@ mod platform;
 mod protocol;
 mod recents;
 mod search;
+mod term;
 mod usage;
 mod watcher;
 #[cfg(windows)]
@@ -27,6 +30,8 @@ pub struct AppState {
     pub clip: Mutex<(Vec<String>, bool)>,
     pub usage: Arc<usage::Usage>,
     pub recents: recents::Recents,
+    pub terms: term::Terms,
+    pub index: Arc<index::Index>,
 }
 
 impl AppState {
@@ -75,6 +80,8 @@ pub fn run() {
             clip: Mutex::new((Vec::new(), false)),
             usage: Arc::new(usage::Usage::default()),
             recents: recents::Recents::default(),
+            terms: term::Terms::default(),
+            index: Arc::new(index::Index::default()),
         })
         .register_asynchronous_uri_scheme_protocol("quill", move |ctx, request, responder| {
             let dir = plugins_dir(ctx.app_handle());
@@ -102,6 +109,7 @@ pub fn run() {
             if let Ok(dir) = app.path().app_data_dir() {
                 state.usage.open(dir.join("usage.json"));
                 state.recents.open(dir.join("recent-new.json"));
+                state.index.start(app.handle().clone(), dir.join("search-index.db"));
             }
             if let Some(window) = app.get_webview_window("main") {
                 // Fit small screens: never open bigger than ~92% of the monitor.
@@ -183,9 +191,27 @@ pub fn run() {
             commands::learning_settings,
             commands::forget_item,
             commands::clear_history,
+            commands::term_shells,
+            commands::term_spawn,
+            commands::term_write,
+            commands::term_resize,
+            commands::term_kill,
+            commands::term_admin,
+            commands::restart_as_admin,
+            commands::is_admin,
+            commands::index_configure,
+            commands::index_status,
+            commands::index_rebuild,
+            commands::content_search,
             commands::quit,
             commands::show_window,
         ])
-        .run(tauri::generate_context!())
-        .expect("error while running Quill");
+        .build(tauri::generate_context!())
+        .expect("error while starting Quill")
+        .run(|app, event| {
+            if let tauri::RunEvent::Exit = event {
+                // Close every shell Quill started.
+                app.state::<AppState>().terms.kill_all();
+            }
+        });
 }

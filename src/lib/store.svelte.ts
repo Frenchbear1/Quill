@@ -39,6 +39,34 @@ export type Settings = {
   learn: boolean;
   recentScope: "folders" | "drives" | "off";
   recentFromWindows: boolean;
+  term: TermSettings;
+  termPresets: TermPreset[];
+  contentSearch: boolean;
+  searchFolders: string[];
+  searchMode: "names" | "contents";
+  contentMode: "any" | "all" | "phrase" | "near" | "boolean";
+  nearDistance: number;
+  searchWhere: "any" | "heads" | "captions" | "body";
+  matchCase: boolean;
+};
+
+export type TermSettings = {
+  shell: string; // "" = best available
+  theme: "quill" | "midnight" | "paper" | "ocean" | "ember";
+  fontFamily: string;
+  fontSize: number;
+  cursor: "bar" | "block" | "underline";
+  blink: boolean;
+  opacity: number; // 0.5..1 background
+};
+
+export type TermPreset = {
+  id: string;
+  name: string;
+  command: string;
+  shell: string; // "" = default
+  folder: string; // "" = the folder you're in
+  admin: boolean;
 };
 
 const defaults: Settings = {
@@ -61,11 +89,21 @@ const defaults: Settings = {
   learn: true,
   recentScope: "folders",
   recentFromWindows: true,
+  term: { shell: "", theme: "quill", fontFamily: "Cascadia Mono", fontSize: 13, cursor: "bar", blink: true, opacity: 1 },
+  termPresets: [{ id: "claude", name: "Claude", command: "claude", shell: "", folder: "", admin: false }],
+  contentSearch: true,
+  searchFolders: [],
+  searchMode: "names",
+  contentMode: "all",
+  nearDistance: 8,
+  searchWhere: "any",
+  matchCase: false,
 };
 
 function loadSettings(): Settings {
   try {
-    return { ...defaults, ...JSON.parse(localStorage.getItem("quill.settings") ?? "{}") };
+    const saved = JSON.parse(localStorage.getItem("quill.settings") ?? "{}");
+    return { ...defaults, ...saved, term: { ...defaults.term, ...(saved.term ?? {}) } };
   } catch {
     return { ...defaults };
   }
@@ -118,7 +156,20 @@ export type SearchState = {
   running: boolean;
   scanned: number;
   id: number;
+  /** "names" walks folders; "contents" asks the index */
+  kind: "names" | "contents";
+  /** content search: how long the index took, ms */
+  ms?: number;
+  /** content search: the folder was outside the indexed folders */
+  everywhere?: boolean;
+  error?: string;
 };
+
+function samePrefix(path: string, root: string) {
+  const p = path.toLowerCase().replace(/[\\/]+$/, "");
+  const r = root.toLowerCase().replace(/[\\/]+$/, "");
+  return p === r || p.startsWith(r + "\\") || p.startsWith(r + "/");
+}
 
 export const HOME = "quill:home";
 export const RECENT = "quill:recent";
@@ -155,7 +206,7 @@ export class Tab {
 
   virtual = $derived(isVirtual(this.path));
   title = $derived(
-    this.search ? `Search: ${this.search.query}` : virtualTitles[this.path] ?? (basename(this.path) || "Quill"),
+    this.search ? `${this.search.kind === "contents" ? "Inside files" : "Search"}: ${this.search.query}` : virtualTitles[this.path] ?? (basename(this.path) || "Quill"),
   );
 
   visible: Entry[] = $derived.by(() => {
@@ -274,7 +325,7 @@ export class Tab {
     this.cancelSearch();
     const id = nextId();
     const root = this.virtual ? sys.home : this.path;
-    this.search = { query: q, root, running: true, scanned: 0, id };
+    this.search = { query: q, root, running: true, scanned: 0, id, kind: "names" };
     this.entries = [];
     this.selected = new Set();
     this.focus = null;
@@ -302,16 +353,59 @@ export class Tab {
     }
   }
 
+  /** Search inside documents using the index. Fast enough to run as you type. */
+  async runContentSearch(query: string) {
+    const q = query.trim();
+    if (!q) {
+      if (this.search?.kind === "contents") this.exitSearch();
+      return;
+    }
+    if (this.search && this.search.kind !== "contents") this.cancelSearch();
+    const id = nextId();
+    const inRoots = !this.virtual && ui.index.roots.some((r) => samePrefix(this.path, r));
+    const root = this.search?.kind === "contents" ? this.search.root : this.virtual ? "" : this.path;
+    const scope = inRoots || this.search?.kind === "contents" ? root : "";
+    if (!this.search) {
+      this.selected = new Set();
+      this.focus = null;
+    }
+    this.search = { query: q, root: root || this.path, running: true, scanned: 0, id, kind: "contents", everywhere: !scope };
+    try {
+      const r = await api.contentSearch({
+        text: q,
+        mode: settings.contentMode,
+        near: settings.nearDistance,
+        where: settings.searchWhere,
+        matchCase: settings.matchCase,
+        scope: scope && !this.virtual ? scope : "",
+        limit: 400,
+      });
+      if (this.search?.id !== id) return;
+      this.entries = r.entries;
+      this.search.ms = r.ms;
+      this.search.error = undefined;
+      ui.highlight = r.terms;
+    } catch (e) {
+      if (this.search?.id !== id) return;
+      this.entries = [];
+      this.search.error = String(e);
+    } finally {
+      if (this.search?.id === id) this.search.running = false;
+    }
+  }
+
   cancelSearch() {
     if (!this.search) return;
-    api.cancel(this.search.id).catch(() => {});
+    if (this.search.kind === "names") api.cancel(this.search.id).catch(() => {});
     this.search = null;
   }
 
   exitSearch() {
     if (!this.search) return;
+    const wasContents = this.search.kind === "contents";
     this.cancelSearch();
     this.filter = "";
+    if (wasContents) ui.highlight = [];
     this.load();
   }
 
@@ -429,7 +523,17 @@ export const ui = $state({
   dragging: null as null | { count: number; label: string; x: number; y: number; target: string | null; copy: boolean },
   bulkRename: null as null | string[],
   properties: null as null | string[],
+  /** which view the right-hand pane shows */
+  rightView: "preview" as "preview" | "terminal",
+  terminalOpen: false,
+  terminalExpanded: false,
+  presetEdit: null as null | TermPresetDraft,
+  /** words to highlight in the preview after a content search */
+  highlight: [] as string[],
+  index: { state: "", done: 0, total: 0, docs: 0, bytes: 0, roots: [] } as import("./api").IndexStatus,
 });
+
+export type TermPresetDraft = TermPreset & { isNew: boolean };
 
 // ---------------------------------------------------------------- editor
 

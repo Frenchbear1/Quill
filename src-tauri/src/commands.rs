@@ -598,7 +598,7 @@ pub async fn save_text(path: String, text: String, encoding: String, eol: String
 
 // ---------- recents and recommendations ----------
 
-fn entry_for(path: &str) -> Option<Entry> {
+pub fn entry_for(path: &str) -> Option<Entry> {
     let p = std::path::Path::new(path);
     let md = std::fs::metadata(p).ok()?;
     let mut a = 0u8;
@@ -723,4 +723,150 @@ pub fn forget_item(state: State<AppState>, path: String) {
 pub fn clear_history(state: State<AppState>) {
     state.usage.clear();
     state.recents.clear();
+}
+
+// ---------- terminal ----------
+
+#[tauri::command]
+pub async fn term_shells() -> Vec<crate::term::Shell> {
+    crate::term::shells()
+}
+
+fn pick_shell(id: &str) -> R<crate::term::Shell> {
+    let all = crate::term::shells();
+    all.iter()
+        .find(|s| s.id == id)
+        .or_else(|| all.first())
+        .cloned()
+        .ok_or_else(|| "No shell was found on this computer.".to_string())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn term_spawn(
+    state: State<'_, AppState>,
+    id: u32,
+    shell: String,
+    cwd: String,
+    command: Option<String>,
+    cols: u16,
+    rows: u16,
+    on_data: Channel<crate::term::Msg>,
+) -> R<String> {
+    let sh = pick_shell(&shell)?;
+    let cwd = normalize(&cwd);
+    state.terms.spawn(id, &sh, &cwd, command.as_deref(), cols, rows, on_data)?;
+    Ok(sh.id)
+}
+
+#[tauri::command]
+pub fn term_write(state: State<AppState>, id: u32, data: String) -> R<()> {
+    state.terms.write(id, &data)
+}
+
+#[tauri::command]
+pub fn term_resize(state: State<AppState>, id: u32, cols: u16, rows: u16) {
+    state.terms.resize(id, cols, rows);
+}
+
+#[tauri::command]
+pub fn term_kill(state: State<AppState>, id: u32) {
+    state.terms.kill(id);
+}
+
+#[tauri::command]
+pub async fn term_admin(shell: String, cwd: String, command: Option<String>) -> R<()> {
+    let sh = pick_shell(&shell)?;
+    crate::term::open_admin(&sh, &normalize(&cwd), command.as_deref())
+}
+
+#[tauri::command]
+pub fn restart_as_admin(app: tauri::AppHandle) -> R<()> {
+    #[cfg(windows)]
+    {
+        let exe = std::env::current_exe().map_err(|e| e.to_string())?;
+        let dir = exe.parent().map(|p| p.to_string_lossy().into_owned()).unwrap_or_default();
+        crate::win::shell::launch_verb(None, &exe.to_string_lossy(), "", &dir, "runas")?;
+        app.exit(0);
+        Ok(())
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = app;
+        Err("Only available on Windows.".into())
+    }
+}
+
+#[tauri::command]
+pub fn is_admin() -> bool {
+    #[cfg(windows)]
+    {
+        unsafe { windows::Win32::UI::Shell::IsUserAnAdmin().as_bool() }
+    }
+    #[cfg(not(windows))]
+    {
+        false
+    }
+}
+
+// ---------- search inside files ----------
+
+#[tauri::command]
+pub fn index_configure(state: State<AppState>, enabled: bool, extra: Vec<String>) -> Vec<String> {
+    let mut roots: Vec<String> = [dirs::document_dir(), dirs::desktop_dir(), dirs::download_dir()]
+        .into_iter()
+        .flatten()
+        .filter(|p| p.is_dir())
+        .map(|p| p.to_string_lossy().into_owned())
+        .collect();
+    for e in extra {
+        let lower = e.to_lowercase();
+        if !roots.iter().any(|r| r.to_lowercase() == lower) {
+            roots.push(e);
+        }
+    }
+    state.index.configure(enabled, roots.clone());
+    roots
+}
+
+#[tauri::command]
+pub fn index_status(state: State<AppState>) -> crate::index::Status {
+    state.index.status()
+}
+
+#[tauri::command]
+pub fn index_rebuild(state: State<AppState>) {
+    state.index.rebuild();
+}
+
+#[derive(Serialize)]
+pub struct ContentResults {
+    pub entries: Vec<Entry>,
+    pub ms: u64,
+    pub terms: Vec<String>,
+}
+
+#[tauri::command]
+pub async fn content_search(state: State<'_, AppState>, query: crate::index::Query) -> R<ContentResults> {
+    let index = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || {
+        let r = index.search(&query)?;
+        let entries = r
+            .hits
+            .into_iter()
+            .filter_map(|h| {
+                let mut e = entry_for(&h.path)?;
+                e.r = Some(h.snippet);
+                e.g = if h.page > 0 { Some(h.page) } else { None };
+                e.h = Some(h.hits);
+                if !h.pages.is_empty() {
+                    e.pg = Some(h.pages);
+                }
+                Some(e)
+            })
+            .collect();
+        Ok(ContentResults { entries, ms: r.ms, terms: r.terms })
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }

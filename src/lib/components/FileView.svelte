@@ -1,5 +1,5 @@
 <script lang="ts">
-  import { ChevronUp, ChevronDown, FolderOpen, TriangleAlert, SearchX } from "@lucide/svelte";
+  import { ChevronUp, ChevronDown, FolderOpen, TriangleAlert, SearchX, Cloud } from "@lucide/svelte";
   import { ATTR, type Entry } from "../api";
   import { ago, date, extOf, size as fmtSize, stem } from "../fmt";
   import { thumbExts, typeName } from "../filetypes";
@@ -436,7 +436,7 @@
           >
             {#if grid}
               <div class="tile-icon">
-                <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={Math.round(settings.gridSize * (thumbExts.has(extOf(entry.n)) ? 0.8 : 0.6))} thumb link={!!(entry.a & ATTR.link)} />
+                <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={Math.round(settings.gridSize * (thumbExts.has(extOf(entry.n)) ? 0.8 : 0.6))} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
               </div>
               {#if tab.renaming === key}
                 <input class="rename tile-rename" data-dir={entry.d ? "1" : "0"} use:renameMount={entry.n} onkeydown={(e) => renameKey(e, entry)} onblur={(e) => commitRename(tab, entry, e.currentTarget.value)} onpointerdown={(e) => e.stopPropagation()} spellcheck="false" />
@@ -450,6 +450,7 @@
                   <input class="rename" data-dir={entry.d ? "1" : "0"} use:renameMount={entry.n} onkeydown={(e) => renameKey(e, entry)} onblur={(e) => commitRename(tab, entry, e.currentTarget.value)} onpointerdown={(e) => e.stopPropagation()} spellcheck="false" />
                 {:else}
                   <span class="label">{settings.showExtensions || entry.d ? entry.n : stem(entry.n)}</span>
+                  {#if entry.a & ATTR.cloud}<span class="cloud" title="Online-only: stored in the cloud until you open it"><Cloud size={13} /></span>{/if}
                   {#if entry.r === "New"}<span class="pill">New</span>{/if}
                   {#if entry.p}<span class="where">{entry.p}</span>{/if}
                 {/if}
@@ -672,6 +673,11 @@
   .label {
     overflow: hidden;
     text-overflow: ellipsis;
+  }
+  .cloud {
+    display: grid;
+    flex: none;
+    color: var(--text-3);
   }
   .pill {
     flex: none;

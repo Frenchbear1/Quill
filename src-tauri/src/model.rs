@@ -5,6 +5,8 @@ pub const A_HIDDEN: u8 = 1;
 pub const A_SYSTEM: u8 = 2;
 pub const A_READONLY: u8 = 4;
 pub const A_LINK: u8 = 8;
+/// Online-only (OneDrive etc.): reading it would download it.
+pub const A_CLOUD: u8 = 16;
 
 /// One directory entry. Field names are single letters so a 100k-file
 /// folder stays small when it crosses the IPC bridge.
@@ -31,6 +33,15 @@ pub struct Entry {
     /// when it was opened or added, unix ms (virtual folders only)
     #[serde(skip_serializing_if = "Option::is_none")]
     pub t: Option<i64>,
+    /// best page/slide for a content search hit
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub g: Option<u32>,
+    /// how many pages/parts matched
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub h: Option<u32>,
+    /// pages with matches
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub pg: Option<Vec<u32>>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]

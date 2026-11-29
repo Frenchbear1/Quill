@@ -23,6 +23,8 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 - **Instant folders.** The Rust engine reads folders with `FindFirstFileExW` (basic info, large fetch), sorts them in Rust and streams the first screenful immediately. Only the rows you can see are drawn, so a folder with 100,000 files scrolls as smoothly as one with 10.
 - **Home page** with **Jump back in** and **Recent**. Quill learns which files and folders you use (how often, how recently, what time of day, what you open after what) and suggests them, with a short reason for each. Recent shows new files the moment they land in Downloads, Desktop or Documents (or on any drive, if you turn that on) plus files you've opened in any app. It never scans your disk, and everything stays in a small file on your PC. Pause it or clear it in Settings.
 - **Edit text and code right in the preview pane.** Click **Edit** (or double-click the preview) for a full code editor with syntax colours, find and replace, and Ctrl+S to save. It keeps each file's encoding and line endings exactly as they were, warns you if another app changed the file, and asks before throwing away unsaved work. The expand button fills the window. The editor only loads the first time you use it.
+- **Built-in terminal** on the right. Press the terminal button (or Ctrl+`) and you're already in the folder you're looking at. It runs your real shell (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash or WSL) with several tabs, themes, fonts, cursor styles and a see-through background. **Presets** are one-tap buttons like "Claude" that open a terminal and run the command for you; each can use a fixed folder, a different shell, or run as admin in its own window. A "Go to <folder>" button follows you as you browse. Ctrl+C copies when text is selected, Ctrl+V pastes, and right-click copies or pastes.
+- **Search inside files.** Flip the search box to **In files** (Alt+I) to search the text of your documents (PDF, Word, Excel, PowerPoint, OpenDocument, HTML, Markdown, text and code) as you type, with the same search types as Findly: All words, Any word, Exact phrase, Near, and Boolean (AND, OR, NOT, brackets), plus `-word`, `"phrases"`, `word*`, `type:pdf`, and Anywhere / Headings / Captions / Body. Results show the matching line, PDFs open at the right page, and the preview highlights your words. A SQLite full-text index keeps it instant; it covers Documents, Desktop and Downloads (add more in Settings), builds quietly in the background at low priority, skips system folders and OneDrive online-only files, and keeps itself up to date.
 - **Tabs** you can drag to reorder, middle-click to close, and that come back next time you open Quill.
 - **Search as you type.** Typing filters the current folder instantly. Press Enter to search every subfolder too. Wildcards work: `*.pdf`, `IMG_2024*`.
 - **Preview pane** (Alt+P) for images, video, audio, PDFs and text or code with syntax highlighting. Folders show their size as it's counted.
@@ -54,7 +56,9 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 | Preview pane | Alt+P |
 | Details view, grid view | Ctrl+Shift+6, Ctrl+Shift+2 |
 | Properties | Alt+Enter |
-| Open in terminal | Ctrl+` |
+| Terminal here (show or hide) | Ctrl+` |
+| New terminal tab here | Ctrl+Shift+` |
+| Switch search between names and inside files | Alt+I |
 | Pin folder to sidebar | Ctrl+D |
 | Settings | Ctrl+, |
 
@@ -127,6 +131,9 @@ src-tauri/src/
   listing.rs    fast directory reads + natural sort
   ops.rs        copy/move with progress, Recycle Bin, rename, bulk rename
   usage.rs      learns what you use (frecency + time-of-day + sequences)
+  index.rs      full-text search index (SQLite FTS5) and query parser
+  extract.rs    reads text from PDF, Office, OpenDocument, HTML, RTF, text
+  term.rs       terminal sessions on ConPTY
   recents.rs    new-file watcher for Recent
   search.rs     streaming recursive search
   watcher.rs    live folder updates (ReadDirectoryChangesW via notify)

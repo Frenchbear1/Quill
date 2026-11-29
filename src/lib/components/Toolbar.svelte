@@ -1,10 +1,11 @@
 <script lang="ts">
   import {
     ArrowLeft, ArrowRight, ArrowUp, RotateCw, Search, X, LayoutGrid, List, PanelRight, Settings2,
-    ArrowDownUp, FolderPlus, LoaderCircle,
+    ArrowDownUp, FolderPlus, LoaderCircle, SquareTerminal, FileSearch, SlidersHorizontal,
   } from "@lucide/svelte";
+  import { toggleTerminal } from "../term/terms.svelte";
   import { dirname } from "../fmt";
-  import { settings, ui, type Tab } from "../store.svelte";
+  import { saveSettings, settings, ui, type Tab } from "../store.svelte";
   import AddressBar from "./AddressBar.svelte";
   import { createItem, goUp, setSort, setView, showMenu, togglePreview } from "../actions";
   import { tick } from "svelte";
@@ -25,7 +26,50 @@
     }
   });
 
+  const contents = $derived(settings.searchMode === "contents");
+  let timer: ReturnType<typeof setTimeout>;
+  let optionsOpen = $state(false);
+
+  // Searching inside files is instant, so it runs as you type.
+  function onSearchInput() {
+    if (!contents) return;
+    clearTimeout(timer);
+    timer = setTimeout(() => tab.runContentSearch(tab.filter), 110);
+  }
+
+  // Close the options popover when clicking elsewhere.
+  $effect(() => {
+    if (!optionsOpen) return;
+    const close = (e: PointerEvent) => {
+      if (!(e.target as HTMLElement).closest(".search")) optionsOpen = false;
+    };
+    window.addEventListener("pointerdown", close, true);
+    return () => window.removeEventListener("pointerdown", close, true);
+  });
+
+  function setMode(mode: "names" | "contents") {
+    if (settings.searchMode === mode) return;
+    settings.searchMode = mode;
+    saveSettings();
+    if (tab.search) tab.exitSearch();
+    if (mode === "contents" && tab.filter.trim()) tab.runContentSearch(tab.filter);
+    searchInput?.focus();
+  }
+
+  function setOption<K extends "contentMode" | "searchWhere" | "matchCase" | "nearDistance">(k: K, v: (typeof settings)[K]) {
+    settings[k] = v;
+    saveSettings();
+    if (contents && tab.filter.trim()) tab.runContentSearch(tab.filter);
+  }
+
   function onSearchKey(e: KeyboardEvent) {
+    if (e.key === "Enter" && contents) {
+      e.preventDefault();
+      clearTimeout(timer);
+      if (tab.filter.trim()) tab.runContentSearch(tab.filter);
+      else document.querySelector<HTMLElement>(".results")?.focus();
+      return;
+    }
     if (e.key === "Enter") {
       e.preventDefault();
       if (tab.filter.trim()) tab.runSearch(tab.filter);
@@ -38,6 +82,9 @@
     } else if (e.key === "ArrowDown") {
       e.preventDefault();
       document.querySelector<HTMLElement>(".files")?.focus();
+    } else if (e.altKey && e.key.toLowerCase() === "i") {
+      e.preventDefault();
+      setMode(contents ? "names" : "contents");
     }
   }
 
@@ -88,16 +135,28 @@
 
   <AddressBar {tab} />
 
-  <div class="search" class:active={searchFocused || tab.filter || tab.search}>
-    {#if tab.search?.running}
-      <span class="spin lead"><LoaderCircle size={14} /></span>
-    {:else}
-      <Search size={14} class="lead" />
-    {/if}
+  <div class="search" class:active={searchFocused || tab.filter || tab.search || optionsOpen} class:contents>
+    <button
+      class="mode"
+      title={contents ? "Searching inside files. Click to search names instead (Alt+I)" : "Searching names. Click to search inside files (Alt+I)"}
+      onmousedown={(e) => e.preventDefault()}
+      onclick={() => setMode(contents ? "names" : "contents")}
+    >
+      {#if tab.search?.running}
+        <span class="spin"><LoaderCircle size={13} /></span>
+      {:else if contents}
+        <FileSearch size={13} />
+      {:else}
+        <Search size={13} />
+      {/if}
+      {contents ? "In files" : "Names"}
+    </button>
     <input
+      class="q"
       bind:this={searchInput}
       bind:value={tab.filter}
-      {placeholder}
+      oninput={onSearchInput}
+      placeholder={contents ? "Search inside files" : placeholder}
       spellcheck="false"
       onkeydown={onSearchKey}
       onfocus={() => (searchFocused = true)}
@@ -107,7 +166,46 @@
     {#if tab.filter || tab.search}
       <button class="clear" aria-label="Clear search" onclick={clearSearch}><X size={13} /></button>
     {/if}
-    {#if searchFocused && tab.filter.trim() && !tab.search}
+    {#if contents}
+      <button class="clear" class:on={optionsOpen} aria-label="Search options" title="Search options" onmousedown={(e) => e.preventDefault()} onclick={() => (optionsOpen = !optionsOpen)}>
+        <SlidersHorizontal size={13} />
+      </button>
+    {/if}
+    {#if optionsOpen && contents}
+      <div class="options" role="dialog" aria-label="Search options">
+        <div class="opt-label">Find files with</div>
+        <div class="chips">
+          {#each [["all", "All words"], ["any", "Any word"], ["phrase", "Exact phrase"], ["near", "Near"], ["boolean", "Boolean"]] as [v, label]}
+            <button class:on={settings.contentMode === v} onclick={() => setOption("contentMode", v as typeof settings.contentMode)}>{label}</button>
+          {/each}
+        </div>
+        <p class="opt-hint">
+          {#if settings.contentMode === "all"}Every word, in any order. Use -word to leave a word out.
+          {:else if settings.contentMode === "any"}Any of the words.
+          {:else if settings.contentMode === "phrase"}The words together, in this order.
+          {:else if settings.contentMode === "near"}All the words within
+            <input class="near" type="number" min="1" max="200" value={settings.nearDistance} onchange={(e) => setOption("nearDistance", Math.max(1, Math.min(200, Number(e.currentTarget.value) || 8)))} />
+            words of each other.
+          {:else}AND, OR, NOT and (brackets), like: (vfr OR ifr) NOT night{/if}
+          Add * to match the start of a word, and "quotes" for a phrase.
+        </p>
+        <div class="opt-label">Look in</div>
+        <div class="chips">
+          {#each [["any", "Anywhere"], ["heads", "Headings"], ["captions", "Captions"], ["body", "Body text"]] as [v, label]}
+            <button class:on={settings.searchWhere === v} onclick={() => setOption("searchWhere", v as typeof settings.searchWhere)}>{label}</button>
+          {/each}
+        </div>
+        <label class="opt-check"><input type="checkbox" checked={settings.matchCase} onchange={(e) => setOption("matchCase", e.currentTarget.checked)} /> Match case</label>
+        <div class="opt-status">
+          {#if ui.index.state === "off"}Searching inside files is off.
+          {:else if ui.index.state === "ready"}{ui.index.docs.toLocaleString()} files ready to search.
+          {:else if ui.index.total}Reading files: {ui.index.done.toLocaleString()} of {ui.index.total.toLocaleString()}.
+          {:else}Getting ready…{/if}
+          <button class="link" onclick={() => { optionsOpen = false; ui.settings = true; }}>Folders and settings</button>
+        </div>
+      </div>
+    {/if}
+    {#if searchFocused && tab.filter.trim() && !tab.search && !contents}
       <div class="hint">
         {#if tab.virtual}Press <kbd>Enter</kbd> to search everything in your user folder.{:else}Showing matches in this folder. Press <kbd>Enter</kbd> to search all subfolders too.{/if}
       </div>
@@ -127,8 +225,11 @@
         <LayoutGrid size={15} />
       </button>
     </div>
-    <button class="icon-btn" class:on={settings.preview} title="Preview pane (Alt+P)" aria-label="Preview pane" onclick={togglePreview}>
+    <button class="icon-btn" class:on={settings.preview && !(ui.terminalOpen && ui.rightView === "terminal")} title="Preview pane (Alt+P)" aria-label="Preview pane" onclick={togglePreview}>
       <PanelRight size={16} />
+    </button>
+    <button class="icon-btn" class:on={ui.terminalOpen && ui.rightView === "terminal"} title="Terminal, opened right here (Ctrl+`)" aria-label="Terminal" onclick={toggleTerminal}>
+      <SquareTerminal size={16} />
     </button>
     <button class="icon-btn" title="Settings" aria-label="Settings" onclick={() => (ui.settings = true)}>
       <Settings2 size={16} />
@@ -179,6 +280,12 @@
     flex: none;
     transition: width 0.18s var(--ease);
   }
+  .search.contents {
+    width: 280px;
+  }
+  .search.contents.active {
+    width: 360px;
+  }
   .search.active {
     width: 300px;
     border-color: var(--ink);
@@ -186,7 +293,113 @@
     background: var(--surface);
     color: var(--text-2);
   }
-  .search input {
+  .mode {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    height: 22px;
+    padding: 0 7px;
+    margin-left: -4px;
+    border-radius: 5px;
+    font-size: var(--t-xs);
+    font-weight: 700;
+    color: var(--text-2);
+    background: var(--hover);
+    flex: none;
+  }
+  .mode:hover {
+    color: var(--text);
+    background: var(--press);
+  }
+  .contents .mode {
+    color: var(--ink);
+    background: var(--sel);
+  }
+  .clear.on {
+    background: var(--sel);
+    color: var(--ink);
+  }
+  .options {
+    position: absolute;
+    top: calc(100% + 6px);
+    right: 0;
+    width: 340px;
+    z-index: 40;
+    padding: 12px 14px;
+    border-radius: var(--r-lg);
+    background: var(--raised);
+    border: 1px solid var(--line);
+    box-shadow: var(--shadow-pop);
+    color: var(--text);
+    cursor: default;
+  }
+  .opt-label {
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--text-3);
+    margin: 0 0 6px;
+  }
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 5px;
+    margin-bottom: 8px;
+  }
+  .chips button {
+    padding: 3px 10px;
+    border-radius: 12px;
+    border: 1px solid var(--line);
+    font-size: var(--t-sm);
+  }
+  .chips button:hover {
+    border-color: var(--sel-line);
+  }
+  .chips button.on {
+    background: var(--ink);
+    border-color: var(--ink);
+    color: var(--ink-text);
+    font-weight: 600;
+  }
+  .opt-hint {
+    margin: 0 0 12px;
+    font-size: var(--t-sm);
+    color: var(--text-2);
+    line-height: 1.45;
+  }
+  .near {
+    width: 48px;
+    height: 22px;
+    padding: 0 4px;
+    border: 1px solid var(--line-strong);
+    border-radius: 4px;
+    background: var(--surface);
+    color: var(--text);
+  }
+  .opt-check {
+    display: flex;
+    align-items: center;
+    gap: 7px;
+    font-size: var(--t-sm);
+    margin-bottom: 10px;
+  }
+  .opt-check input {
+    accent-color: var(--ink);
+  }
+  .opt-status {
+    padding-top: 9px;
+    border-top: 1px solid var(--line);
+    font-size: var(--t-xs);
+    color: var(--text-3);
+    display: flex;
+    justify-content: space-between;
+    gap: 8px;
+  }
+  .link {
+    color: var(--ink);
+    font-weight: 600;
+    font-size: var(--t-xs);
+  }
+  .search .q {
     flex: 1;
     min-width: 0;
     height: 100%;
@@ -196,7 +409,7 @@
     -webkit-user-select: text;
     color: var(--text);
   }
-  .search input::placeholder {
+  .search .q::placeholder {
     color: var(--text-3);
   }
   .clear {

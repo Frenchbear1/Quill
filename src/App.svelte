@@ -15,7 +15,9 @@
   import Toolbar from "./lib/components/Toolbar.svelte";
   import Sidebar from "./lib/components/Sidebar.svelte";
   import FileView from "./lib/components/FileView.svelte";
-  import Preview from "./lib/components/Preview.svelte";
+  import RightPane from "./lib/components/RightPane.svelte";
+  import PresetDialog from "./lib/components/PresetDialog.svelte";
+  import { terms } from "./lib/term/terms.svelte";
   import StatusBar from "./lib/components/StatusBar.svelte";
   import ContextMenu from "./lib/components/ContextMenu.svelte";
   import Toasts from "./lib/components/Toasts.svelte";
@@ -25,6 +27,7 @@
   import BulkRename from "./lib/components/BulkRename.svelte";
   import Properties from "./lib/components/Properties.svelte";
   import Home from "./lib/components/Home.svelte";
+  import ContentResults from "./lib/components/ContentResults.svelte";
 
   let ready = $state(false);
   const tab = $derived(app.tabs[app.active]);
@@ -49,6 +52,11 @@
         openTab(HOME);
       }
       api.learningSettings(!settings.learn, settings.recentScope).catch(() => {});
+      // Start (or resume) the search index in the background.
+      api
+        .indexConfigure(settings.contentSearch, settings.searchFolders)
+        .then((roots) => (ui.index.roots = roots))
+        .catch(() => {});
       ready = true;
       // Not requestAnimationFrame: it doesn't fire while the window is hidden.
       setTimeout(() => {
@@ -57,6 +65,10 @@
       }, 16);
       loadPluginManifests();
     })();
+
+    listen<typeof ui.index>("index-status", (e) => {
+      ui.index = e.payload;
+    }).then((un) => cleanups.push(un));
 
     listen<{ view: number }>("fs-changed", (e) => {
       const t = app.tabs.find((x) => x.id === e.payload.view);
@@ -113,12 +125,15 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties) return;
+    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties || ui.presetEdit) return;
     if (ui.menu) return;
     const combo = comboOf(e);
     const typing = isTyping(e.target);
     // Inside the code editor, only tab and window shortcuts pass through.
     const inEditor = !!(e.target as HTMLElement | null)?.closest?.(".cm-editor");
+    // Inside a terminal, the shell gets nearly every key (Ctrl+W, Ctrl+K… mean things there).
+    const inTerminal = !!(e.target as HTMLElement | null)?.closest?.(".xterm");
+    if (inTerminal && !["ctrl+tab", "ctrl+shift+tab", "ctrl+`"].includes(combo)) return;
     for (const c of commands()) {
       if (c.keys?.includes(combo)) {
         if (inEditor && !(c.id.startsWith("tab.") || c.id === "palette" || c.id === "settings")) return;
@@ -169,14 +184,16 @@
         <Toolbar {tab} />
         <div class="content">
           {#key tab.id}
-            {#if tab.path === HOME && !tab.search}
+            {#if tab.search?.kind === "contents"}
+              <ContentResults {tab} />
+            {:else if tab.path === HOME && !tab.search}
               <Home {tab} />
             {:else}
               <FileView {tab} />
             {/if}
           {/key}
-          {#if editor.path || (settings.preview && tab.path !== HOME)}
-            <Preview {tab} />
+          {#if terms.sessions.length || ui.terminalOpen || editor.path || (settings.preview && tab.path !== HOME)}
+            <RightPane {tab} />
           {/if}
         </div>
         <StatusBar {tab} />
@@ -206,6 +223,7 @@
 {#if ui.settings}<Settings />{/if}
 {#if ui.bulkRename}<BulkRename paths={ui.bulkRename} />{/if}
 {#if ui.properties}<Properties paths={ui.properties} />{/if}
+{#if ui.presetEdit}<PresetDialog draft={ui.presetEdit} />{/if}
 <Dialogs />
 <Toasts />
 

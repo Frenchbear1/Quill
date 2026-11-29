@@ -59,7 +59,15 @@ pub fn read_dir_raw(path: &str) -> Result<Vec<Entry>, String> {
             if attrs & FILE_ATTRIBUTE_READONLY.0 != 0 {
                 a |= A_READONLY;
             }
-            if attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
+            // Cloud placeholders (OneDrive "online-only") are reparse points too,
+            // but they aren't links: flag them as cloud files instead.
+            const RECALL_ON_DATA_ACCESS: u32 = 0x0040_0000;
+            const RECALL_ON_OPEN: u32 = 0x0004_0000;
+            const OFFLINE: u32 = 0x0000_1000;
+            let cloud = attrs & (RECALL_ON_DATA_ACCESS | RECALL_ON_OPEN | OFFLINE) != 0;
+            if cloud {
+                a |= A_CLOUD;
+            } else if attrs & FILE_ATTRIBUTE_REPARSE_POINT.0 != 0 {
                 a |= A_LINK;
             }
             let d = attrs & FILE_ATTRIBUTE_DIRECTORY.0 != 0;

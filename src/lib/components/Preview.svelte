@@ -3,7 +3,8 @@
   import { api, fileUrl, nextId, type DirSize, type Entry } from "../api";
   import { count, fullDate, size } from "../fmt";
   import { hljsLanguage, previewKind, typeName } from "../filetypes";
-  import { closeEditor, editor, entryPath, openEditor, saveSettings, settings, type Tab } from "../store.svelte";
+  import { closeEditor, editor, entryPath, openEditor, ui, type Tab } from "../store.svelte";
+  import { tick } from "svelte";
   import Editor from "./Editor.svelte";
   import FileIcon from "./FileIcon.svelte";
   import { openEntry } from "../actions";
@@ -21,6 +22,25 @@
   let textState = $state<"idle" | "loading" | "binary" | "error">("idle");
   let folder = $state<DirSize | null>(null);
   let selTotal = $state<number | null>(null);
+
+  function markTerms(html: string, terms: string[]) {
+    const parts = terms
+      .map((t) => t.trim())
+      .filter((t) => t.length > 0)
+      .map((t) =>
+        t
+          .split(/\s+/)
+          .map((w) => w.replace(/[.*+?^${}()|[\]\\]/g, "\\$&").replace(/\\\*/g, "\\w*"))
+          .join("\\s+"),
+      );
+    if (!parts.length) return html;
+    try {
+      const re = new RegExp(`(${parts.join("|")})`, "giu");
+      return html.replace(re, "<mark>$1</mark>");
+    } catch {
+      return html;
+    }
+  }
 
   function escape(s: string) {
     return s.replace(/[&<>]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;" })[c]!);
@@ -48,7 +68,11 @@
         }
         const lang = hljsLanguage(name);
         let html = escape(r.text);
-        if (lang && r.text.length < 160_000) {
+        const marks = tab.search?.kind === "contents" ? ui.highlight : [];
+        if (marks.length) {
+          // After a search inside files: show where the words are.
+          html = markTerms(html, marks);
+        } else if (lang && r.text.length < 160_000) {
           const hljs = (await import("highlight.js/lib/common")).default;
           if (cancelled) return;
           try {
@@ -59,6 +83,7 @@
         }
         text = { html, truncated: r.truncated };
         textState = "idle";
+        if (marks.length) tick().then(() => document.querySelector(".preview .code mark")?.scrollIntoView({ block: "center" }));
       } catch {
         if (!cancelled) textState = "error";
       }
@@ -92,22 +117,9 @@
     selTotal = selection.length > 1 ? selection.reduce((a, e) => a + (e.d ? 0 : e.s), 0) : null;
   });
 
-  function resize(e: PointerEvent) {
-    const x0 = e.clientX;
-    const w0 = settings.previewWidth;
-    const move = (ev: PointerEvent) => (settings.previewWidth = Math.max(240, Math.min(760, w0 - (ev.clientX - x0))));
-    const up = () => {
-      window.removeEventListener("pointermove", move);
-      window.removeEventListener("pointerup", up);
-      saveSettings();
-    };
-    window.addEventListener("pointermove", move);
-    window.addEventListener("pointerup", up);
-  }
 </script>
 
-<aside class="preview" class:expanded={editor.path && editor.expanded} style:width="{settings.previewWidth}px" aria-label="Preview">
-  <div class="grip" role="separator" aria-orientation="vertical" onpointerdown={resize}></div>
+<div class="preview" aria-label="Preview">
   {#if editor.path}
     <div class="edit-bar">
       <span class="edit-name" title={editor.path}>
@@ -147,10 +159,10 @@
           <audio src={fileUrl(path)} controls preload="metadata"></audio>
         </div>
       {:else if kind === "pdf"}
-        <iframe src={fileUrl(path)} title={entry.n}></iframe>
+        <iframe src={fileUrl(path) + (entry.g ? `#page=${entry.g}` : "")} title={entry.n}></iframe>
       {:else if kind === "text" && text}
         <!-- svelte-ignore a11y_no_noninteractive_element_interactions -->
-        <pre class="code" title="Double-click to edit" ondblclick={() => openEditor(path)}><code>{@html text.html}</code>{#if text.truncated}<span class="more">Preview shows the first 192 KB.</span>{/if}</pre>
+        <pre class="code" class:wrap={/\.(txt|md|markdown|log|rst|nfo|srt|vtt)$/i.test(entry.n)} title="Double-click to edit" ondblclick={() => openEditor(path)}><code>{@html text.html}</code>{#if text.truncated}<span class="more">Preview shows the first 192 KB.</span>{/if}</pre>
       {:else}
         <div class="big-icon">
           <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={112} thumb />
@@ -200,25 +212,18 @@
       <p>Select a file to preview it.</p>
     </div>
   {/if}
-</aside>
+</div>
 
 <style>
   .preview {
     position: relative;
-    flex: none;
+    flex: 1;
     display: flex;
     flex-direction: column;
     min-height: 0;
+    min-width: 0;
     background: var(--surface);
-    border-left: 1px solid var(--line);
     overflow: hidden;
-  }
-  .preview.expanded {
-    position: absolute;
-    inset: 0;
-    width: auto !important;
-    z-index: 6;
-    border-left: 0;
   }
   .edit-bar {
     display: flex;
@@ -250,15 +255,6 @@
   .actions {
     display: flex;
     gap: 8px;
-  }
-  .grip {
-    position: absolute;
-    left: -3px;
-    top: 0;
-    bottom: 0;
-    width: 6px;
-    cursor: col-resize;
-    z-index: 2;
   }
   .stage {
     flex: 1 1 50%;
@@ -320,6 +316,15 @@
     user-select: text;
     -webkit-user-select: text;
     white-space: pre;
+  }
+  .code :global(mark) {
+    background: color-mix(in srgb, var(--ink) 28%, transparent);
+    color: inherit;
+    border-radius: 2px;
+  }
+  .code.wrap {
+    white-space: pre-wrap;
+    word-break: break-word;
   }
   .more {
     display: block;

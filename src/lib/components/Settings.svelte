@@ -1,7 +1,9 @@
 <script lang="ts">
   import { FolderOpen, RefreshCw } from "@lucide/svelte";
   import { api } from "../api";
-  import { confirmDialog, refreshAll, saveSettings, settings, sys, toast, ui, type Settings } from "../store.svelte";
+  import { activeTab, confirmDialog, refreshAll, saveSettings, settings, sys, toast, ui, type Settings, type TermSettings } from "../store.svelte";
+  import { loadShells, terms } from "../term/terms.svelte";
+  import { size as fmtSize } from "../fmt";
   import { applyTheme } from "../theme";
   import { loadPluginManifests, plugins } from "../plugins.svelte";
   import Modal from "./Modal.svelte";
@@ -17,6 +19,46 @@
       api.learningSettings(!settings.learn, settings.recentScope).catch((e) => toast(String(e), "error"));
     }
   }
+
+  loadShells();
+
+  function setTerm<K extends keyof TermSettings>(key: K, value: TermSettings[K]) {
+    settings.term[key] = value;
+    saveSettings();
+  }
+
+  async function reindex(enabled = settings.contentSearch) {
+    settings.contentSearch = enabled;
+    saveSettings();
+    try {
+      ui.index.roots = await api.indexConfigure(settings.contentSearch, settings.searchFolders);
+    } catch (e) {
+      toast(String(e), "error");
+    }
+  }
+
+  function addSearchFolder() {
+    const t = activeTab();
+    if (!t || t.virtual || t.search) {
+      toast("Open the folder you want to add first, then come back here.");
+      return;
+    }
+    if (!settings.searchFolders.includes(t.path)) settings.searchFolders.push(t.path);
+    reindex();
+  }
+
+  function removeSearchFolder(path: string) {
+    settings.searchFolders = settings.searchFolders.filter((p) => p !== path);
+    reindex();
+  }
+
+  const termThemes: [TermSettings["theme"], string, string][] = [
+    ["quill", "Quill", "linear-gradient(135deg, #ffffff 50%, #1b1a23 50%)"],
+    ["midnight", "Midnight", "#0e0f16"],
+    ["ocean", "Ocean", "#0b1d2a"],
+    ["ember", "Ember", "#1b1412"],
+    ["paper", "Paper", "#ffffff"],
+  ];
 
   async function clearHistory() {
     const ok = await confirmDialog(
@@ -74,6 +116,78 @@
     <label class="toggle"><span>Keep folders above files</span><input type="checkbox" checked={settings.foldersFirst} onchange={(e) => set("foldersFirst", e.currentTarget.checked, true)} /></label>
     <label class="toggle"><span>Ask before moving items to the Recycle Bin</span><input type="checkbox" checked={settings.confirmDelete} onchange={(e) => set("confirmDelete", e.currentTarget.checked)} /></label>
     <label class="toggle"><span>Reopen my tabs when Quill starts</span><input type="checkbox" checked={settings.restoreTabs} onchange={(e) => set("restoreTabs", e.currentTarget.checked)} /></label>
+  </section>
+
+  <section>
+    <h3>Search inside files</h3>
+    <label class="toggle"><span>Let search look inside documents</span><input type="checkbox" checked={settings.contentSearch} onchange={(e) => reindex(e.currentTarget.checked)} /></label>
+    {#if settings.contentSearch}
+      <p class="note muted">
+        {#if ui.index.state === "ready"}{ui.index.docs.toLocaleString()} files ready to search{ui.index.bytes ? `, using ${fmtSize(ui.index.bytes)} on disk` : ""}.
+        {:else if ui.index.total}Reading files: {ui.index.done.toLocaleString()} of {ui.index.total.toLocaleString()}. You can keep working.
+        {:else}Getting ready…{/if}
+        PDFs, Word, Excel, PowerPoint, text and code are included.
+      </p>
+      <ul class="folders">
+        {#each ui.index.roots as r}
+          <li>
+            <span title={r}>{r}</span>
+            {#if settings.searchFolders.includes(r)}
+              <button class="link" onclick={() => removeSearchFolder(r)}>Remove</button>
+            {:else}
+              <span class="muted small">Included</span>
+            {/if}
+          </li>
+        {/each}
+      </ul>
+      <div class="actions">
+        <button class="btn" onclick={addSearchFolder}>Add the folder I'm in</button>
+        <button class="btn" onclick={() => { api.indexRebuild(); toast("Rebuilding the search index in the background"); }}>Rebuild index</button>
+      </div>
+    {/if}
+  </section>
+
+  <section>
+    <h3>Terminal</h3>
+    <div class="row">
+      <span>Colours</span>
+      <div class="swatches">
+        {#each termThemes as [v, label, bg]}
+          <button class="tsw" class:on={settings.term.theme === v} title={label} aria-label={label} style:--bg={bg} onclick={() => setTerm("theme", v)}></button>
+        {/each}
+      </div>
+    </div>
+    <div class="row">
+      <span>Font</span>
+      <select class="field select" value={settings.term.fontFamily} onchange={(e) => setTerm("fontFamily", e.currentTarget.value)}>
+        {#each ["Cascadia Mono", "Cascadia Code", "Consolas", "JetBrains Mono", "Fira Code", "Lucida Console"] as f}<option value={f}>{f}</option>{/each}
+      </select>
+    </div>
+    <div class="row">
+      <span>Text size</span>
+      <input type="range" min="10" max="22" step="1" value={settings.term.fontSize} oninput={(e) => setTerm("fontSize", Number(e.currentTarget.value))} />
+    </div>
+    <div class="row">
+      <span>Cursor</span>
+      <div class="seg">
+        {#each [["bar", "Bar"], ["block", "Block"], ["underline", "Underline"]] as [v, label]}
+          <button class:on={settings.term.cursor === v} onclick={() => setTerm("cursor", v as TermSettings["cursor"])}>{label}</button>
+        {/each}
+      </div>
+    </div>
+    <label class="toggle"><span>Blinking cursor</span><input type="checkbox" checked={settings.term.blink} onchange={(e) => setTerm("blink", e.currentTarget.checked)} /></label>
+    <div class="row">
+      <span>See-through background</span>
+      <input type="range" min="0" max="40" step="5" value={Math.round((1 - settings.term.opacity) * 100)} oninput={(e) => setTerm("opacity", 1 - Number(e.currentTarget.value) / 100)} />
+    </div>
+    <div class="row">
+      <span>Default shell</span>
+      <select class="field select" value={settings.term.shell} onchange={(e) => setTerm("shell", e.currentTarget.value)}>
+        <option value="">Automatic ({terms.shells[0]?.name ?? "best available"})</option>
+        {#each terms.shells as sh}<option value={sh.id}>{sh.name}</option>{/each}
+      </select>
+    </div>
+    <p class="note muted">Right-click a preset button to edit it. Ctrl+` opens the terminal right where you are.</p>
   </section>
 
   <section>
@@ -237,6 +351,49 @@
     display: inline-flex;
     align-items: center;
     gap: 6px;
+  }
+  .folders {
+    list-style: none;
+    margin: 0 0 10px;
+    padding: 0;
+    border: 1px solid var(--line);
+    border-radius: var(--r-md);
+  }
+  .folders li {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+    padding: 6px 10px;
+    font-size: var(--t-sm);
+  }
+  .folders li + li {
+    border-top: 1px solid var(--line);
+  }
+  .folders li > span:first-child {
+    overflow: hidden;
+    text-overflow: ellipsis;
+    white-space: nowrap;
+  }
+  .small {
+    font-size: var(--t-xs);
+    flex: none;
+  }
+  .link {
+    color: var(--ink);
+    font-weight: 600;
+    font-size: var(--t-sm);
+    flex: none;
+  }
+  .tsw {
+    width: 26px;
+    height: 26px;
+    border-radius: 7px;
+    background: var(--bg);
+    border: 1px solid var(--line-strong);
+  }
+  .tsw.on {
+    box-shadow: 0 0 0 2px var(--raised), 0 0 0 4px var(--ink);
   }
   .select {
     width: auto;

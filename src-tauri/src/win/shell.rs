@@ -60,6 +60,11 @@ pub fn launch(hwnd: Option<HWND>, file: &str, params: &str, dir: &str) -> Result
     shell_exec(hwnd, file, None, Some(params), Some(dir))
 }
 
+pub fn launch_verb(hwnd: Option<HWND>, file: &str, params: &str, dir: &str, verb: &str) -> Result<(), String> {
+    super::com_init();
+    shell_exec(hwnd, file, Some(verb), Some(params), Some(dir))
+}
+
 fn extension_of(path: &str) -> String {
     let name = path.rsplit(['\\', '/']).next().unwrap_or(path);
     match name.rfind('.') {
