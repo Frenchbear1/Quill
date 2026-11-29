@@ -1,0 +1,261 @@
+/* Quill design tokens.
+   One family (Segoe UI Variable, Windows' own optical-size face) and one
+   signature colour: Quill ink, used for selection, focus and folders. */
+
+:root {
+  --font: "Segoe UI Variable Text", "Segoe UI", system-ui, -apple-system, "Inter", sans-serif;
+  --font-display: "Segoe UI Variable Display", "Segoe UI", system-ui, sans-serif;
+  --font-small: "Segoe UI Variable Small", "Segoe UI", system-ui, sans-serif;
+  --mono: "Cascadia Mono", "Cascadia Code", Consolas, ui-monospace, monospace;
+
+  --ink: #5b47e6;
+  --ink-strong: #4634cc;
+  --ink-text: #fff;
+
+  --t-xs: 11px;
+  --t-sm: 12px;
+  --t-md: 13px;
+  --t-lg: 15px;
+  --t-xl: 20px;
+
+  --r-sm: 4px;
+  --r-md: 6px;
+  --r-lg: 10px;
+
+  --ease: cubic-bezier(0.2, 0.8, 0.2, 1);
+  --row: 32px;
+}
+
+:root[data-density="compact"] {
+  --row: 26px;
+}
+
+/* ---- light (paper) ---- */
+:root,
+:root[data-theme="light"] {
+  color-scheme: light;
+  --bg: #f3f2f7;
+  --chrome: #ecebf3;
+  --surface: #ffffff;
+  --surface-2: #f7f6fb;
+  --raised: #ffffff;
+  --text: #1d1b2c;
+  --text-2: #5f5c74;
+  --text-3: #8f8ca3;
+  --line: #e5e3ee;
+  --line-strong: #d4d1e1;
+  --hover: rgba(40, 30, 110, 0.055);
+  --press: rgba(40, 30, 110, 0.09);
+  --sel: color-mix(in srgb, var(--ink) 13%, transparent);
+  --sel-hover: color-mix(in srgb, var(--ink) 18%, transparent);
+  --sel-line: color-mix(in srgb, var(--ink) 38%, transparent);
+  --folder: color-mix(in srgb, var(--ink) 78%, #7fb0ff);
+  --folder-back: color-mix(in srgb, var(--ink) 52%, #c9d8ff);
+  --shadow-pop: 0 10px 32px rgba(29, 22, 74, 0.16), 0 2px 6px rgba(29, 22, 74, 0.08);
+  --danger: #c4314b;
+  --ok: #1f8a56;
+  --scrim: rgba(20, 16, 40, 0.28);
+}
+
+/* ---- dark (ink) ---- */
+:root[data-theme="dark"] {
+  color-scheme: dark;
+  --ink: #8e7fff;
+  --ink-strong: #a89dff;
+  --ink-text: #120d33;
+  --bg: #19181f;
+  --chrome: #1e1d26;
+  --surface: #23222c;
+  --surface-2: #2a2934;
+  --raised: #2e2d39;
+  --text: #ecebf4;
+  --text-2: #aeabc0;
+  --text-3: #7e7b92;
+  --line: #34323f;
+  --line-strong: #44414f;
+  --hover: rgba(220, 215, 255, 0.06);
+  --press: rgba(220, 215, 255, 0.1);
+  --sel: color-mix(in srgb, var(--ink) 22%, transparent);
+  --sel-hover: color-mix(in srgb, var(--ink) 28%, transparent);
+  --sel-line: color-mix(in srgb, var(--ink) 55%, transparent);
+  --folder: color-mix(in srgb, var(--ink) 85%, #9ec2ff);
+  --folder-back: color-mix(in srgb, var(--ink) 55%, #34315a);
+  --shadow-pop: 0 14px 40px rgba(0, 0, 0, 0.5), 0 2px 8px rgba(0, 0, 0, 0.35);
+  --danger: #ff6b81;
+  --ok: #4fd08f;
+  --scrim: rgba(0, 0, 0, 0.45);
+}
+
+/* Mica: let the Windows backdrop show through the chrome. */
+:root.mica {
+  --bg: transparent;
+  --chrome: transparent;
+}
+:root.mica[data-theme="light"] {
+  --surface: rgba(255, 255, 255, 0.82);
+}
+:root.mica[data-theme="dark"] {
+  --surface: rgba(32, 31, 41, 0.72);
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body {
+  margin: 0;
+  height: 100%;
+  overflow: hidden;
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--font);
+  font-size: var(--t-md);
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+  user-select: none;
+  -webkit-user-select: none;
+  cursor: default;
+}
+
+#app {
+  height: 100%;
+}
+
+button {
+  font: inherit;
+  color: inherit;
+  background: none;
+  border: 0;
+  padding: 0;
+  cursor: default;
+}
+
+input,
+textarea,
+select {
+  font: inherit;
+  color: inherit;
+}
+
+:focus {
+  outline: none;
+}
+:focus-visible {
+  outline: 2px solid var(--ink);
+  outline-offset: -2px;
+  border-radius: var(--r-sm);
+}
+/* Text boxes draw their own focus state. */
+input:focus-visible,
+textarea:focus-visible,
+select:focus-visible {
+  outline: none;
+}
+
+::selection {
+  background: color-mix(in srgb, var(--ink) 35%, transparent);
+}
+
+/* Thin overlay-style scrollbars */
+::-webkit-scrollbar {
+  width: 12px;
+  height: 12px;
+}
+::-webkit-scrollbar-track {
+  background: transparent;
+}
+::-webkit-scrollbar-thumb {
+  background: color-mix(in srgb, var(--text-3) 45%, transparent);
+  border: 4px solid transparent;
+  background-clip: content-box;
+  border-radius: 8px;
+}
+::-webkit-scrollbar-thumb:hover {
+  background-color: var(--text-3);
+  border-width: 3px;
+}
+::-webkit-scrollbar-corner {
+  background: transparent;
+}
+
+.icon-btn {
+  display: inline-grid;
+  place-items: center;
+  width: 32px;
+  height: 32px;
+  border-radius: var(--r-md);
+  color: var(--text-2);
+  transition: background 0.12s;
+}
+.icon-btn:hover:not(:disabled) {
+  background: var(--hover);
+  color: var(--text);
+}
+.icon-btn:active:not(:disabled) {
+  background: var(--press);
+}
+.icon-btn:disabled {
+  opacity: 0.35;
+}
+.icon-btn.on {
+  color: var(--ink);
+  background: var(--sel);
+}
+
+.btn {
+  height: 32px;
+  padding: 0 14px;
+  border-radius: var(--r-md);
+  background: var(--surface-2);
+  border: 1px solid var(--line-strong);
+  font-weight: 500;
+}
+.btn:hover {
+  background: var(--hover);
+}
+.btn.primary {
+  background: var(--ink);
+  border-color: transparent;
+  color: var(--ink-text);
+}
+.btn.primary:hover {
+  background: var(--ink-strong);
+}
+.btn.danger {
+  background: var(--danger);
+  border-color: transparent;
+  color: #fff;
+}
+
+.field {
+  height: 32px;
+  width: 100%;
+  padding: 0 10px;
+  border-radius: var(--r-md);
+  border: 1px solid var(--line-strong);
+  background: var(--surface);
+  user-select: text;
+  -webkit-user-select: text;
+}
+.field:focus {
+  border-color: var(--ink);
+  box-shadow: 0 0 0 1px var(--ink);
+}
+
+.muted {
+  color: var(--text-2);
+}
+
+.num {
+  font-variant-numeric: tabular-nums;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    transition-duration: 0.01ms !important;
+  }
+}

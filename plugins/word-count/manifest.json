@@ -1,0 +1,14 @@
+{
+  "id": "word-count",
+  "name": "Word count",
+  "version": "1.0.0",
+  "description": "Counts words and lines in the selected text files.",
+  "main": "main.js",
+  "commands": [
+    {
+      "id": "count",
+      "title": "Count words",
+      "contextMenu": { "when": "file", "extensions": ["txt", "md", "csv", "log"] }
+    }
+  ]
+}

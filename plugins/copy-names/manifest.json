@@ -1,0 +1,10 @@
+{
+  "id": "copy-names",
+  "name": "Copy names",
+  "version": "1.0.0",
+  "description": "Copies the names of the selected items, one per line.",
+  "main": "main.js",
+  "commands": [
+    { "id": "copy", "title": "Copy names", "contextMenu": { "when": "any" } }
+  ]
+}

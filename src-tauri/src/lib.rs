@@ -61,6 +61,15 @@ pub fn run() {
             let state = app.state::<AppState>();
             state.watchers.start_pump(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
+                // Safety net: the UI shows the window once it has painted, but never
+                // leave it hidden if something goes wrong in the page.
+                let w = window.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_millis(2500));
+                    if !w.is_visible().unwrap_or(true) {
+                        let _ = w.show();
+                    }
+                });
                 #[cfg(windows)]
                 {
                     use tauri::window::{Effect, EffectsBuilder};

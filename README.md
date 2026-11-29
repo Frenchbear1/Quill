@@ -1,1 +1,140 @@
-# Quill
+<p align="center">
+  <img src="public/quill.svg" width="88" alt="Quill logo" />
+</p>
+
+<h1 align="center">Quill</h1>
+
+<p align="center">A lightweight, polished file explorer for Windows.<br/>Folders open instantly, and it barely uses any memory.</p>
+
+<p align="center"><img src="docs/screenshot.png" alt="Quill showing a Documents folder with a code preview" width="880" /></p>
+
+## Download
+
+Grab the latest build from [Releases](https://github.com/Frenchbear1/Quill/releases) or from the newest run on the [Actions tab](https://github.com/Frenchbear1/Quill/actions):
+
+- **Quill_x.y.z_x64-setup.exe**: the installer (about 1.6 MB, no admin rights needed)
+- **Quill_x.y.z_x64_en-US.msi**: an MSI installer, if you prefer
+- **Quill-portable.exe**: a single file you can run from anywhere
+
+Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships with Windows; the installer fetches it if it's missing.
+
+## What it does
+
+- **Instant folders.** The Rust engine reads folders with `FindFirstFileExW` (basic info, large fetch), sorts them in Rust and streams the first screenful immediately. Only the rows you can see are drawn, so a folder with 100,000 files scrolls as smoothly as one with 10.
+- **Tabs** you can drag to reorder, middle-click to close, and that come back next time you open Quill.
+- **Search as you type.** Typing filters the current folder instantly. Press Enter to search every subfolder too. Wildcards work: `*.pdf`, `IMG_2024*`.
+- **Preview pane** (Alt+P) for images, video, audio, PDFs and text or code with syntax highlighting. Folders show their size as it's counted.
+- **Your own right-click menu**, matching Quill's look, with **Open with** listing the apps Windows knows for that file type, icons included. **More Windows options** (or Shift+right-click) opens the full Windows menu, so extras like 7-Zip still work.
+- **Copy, cut and paste** that work with File Explorer in both directions, with progress, cancel, and a clear choice when names clash (replace, keep both, skip).
+- **Drag and drop** onto folders, the sidebar, the path bar or a tab (hover a tab to switch to it). Drop files in from Explorer or the desktop too.
+- **Undo** (Ctrl+Z) for moves, copies, renames, new items and Recycle Bin deletes.
+- **Bulk rename** (select several items, press F2): find and replace, regular expressions, numbering patterns like `Trip {nnn}`, and letter case, with a live preview.
+- **Command palette** (Ctrl+K) to run any command or jump to any folder.
+- **Light and dark themes**, Mica on Windows 11, and your Windows accent colour (or pick one).
+- **Plugins** that only load the first time you use them.
+
+## Keyboard shortcuts
+
+| Action | Keys |
+| --- | --- |
+| Command palette | Ctrl+K |
+| New tab, close tab, reopen closed tab | Ctrl+T, Ctrl+W, Ctrl+Shift+T |
+| Switch tabs | Ctrl+Tab, Ctrl+1 to Ctrl+9 |
+| Back, forward, up | Alt+Left, Alt+Right, Alt+Up (or Backspace) |
+| Edit the path | Ctrl+L |
+| Search | Ctrl+F |
+| Rename | F2 |
+| Delete, delete permanently | Delete, Shift+Delete |
+| New folder, new text document | Ctrl+Shift+N, Ctrl+Alt+N |
+| Copy path | Ctrl+Shift+C |
+| Show hidden items | Ctrl+H |
+| Preview pane | Alt+P |
+| Details view, grid view | Ctrl+Shift+6, Ctrl+Shift+2 |
+| Properties | Alt+Enter |
+| Open in terminal | Ctrl+` |
+| Pin folder to sidebar | Ctrl+D |
+| Settings | Ctrl+, |
+
+Typing letters in the file list jumps to the first matching name.
+
+## Plugins
+
+A plugin is a folder with a `manifest.json` and a JavaScript module. Put it in:
+
+```
+%APPDATA%\io.github.frenchbear1.quill\plugins\
+```
+
+(Settings has an **Open plugins folder** button.) Quill reads the manifests at startup but doesn't load a plugin's code until you first use one of its commands.
+
+```json
+{
+  "id": "word-count",
+  "name": "Word count",
+  "version": "1.0.0",
+  "main": "main.js",
+  "commands": [
+    { "id": "count", "title": "Count words", "contextMenu": { "when": "file", "extensions": ["txt", "md"] } }
+  ]
+}
+```
+
+```js
+export const commands = {
+  async count(quill) {
+    const text = await quill.readText(quill.selection()[0]);
+    quill.toast(`${text.split(/\s+/).filter(Boolean).length} words`);
+  },
+};
+```
+
+Commands appear in the command palette, and in the right-click menu when `contextMenu` matches (`when` is `file`, `folder` or `any`). Each command gets a `quill` object with:
+
+| Member | What it does |
+| --- | --- |
+| `selection()` | Full paths of the selected items |
+| `currentFolder()` | Path of the open folder |
+| `navigate(path)`, `openTab(path)` | Go to a folder |
+| `refresh()` | Reload the folder |
+| `readText(path)`, `writeText(path, text)` | Read or write a text file |
+| `open(path)` | Open with the default app |
+| `toast(text, kind?)` | Show a message (`info`, `success` or `error`) |
+| `invoke(command, args)` | Call any of Quill's backend commands |
+
+Two working examples are in [`plugins/`](plugins).
+
+## Building it yourself
+
+You need [Node.js 20+](https://nodejs.org), [Rust](https://rustup.rs) and the [Tauri prerequisites for Windows](https://tauri.app/start/prerequisites/) (Microsoft C++ Build Tools).
+
+```powershell
+git clone https://github.com/Frenchbear1/Quill.git
+cd Quill
+npm install
+npm run tauri dev      # run with live reload
+npm run tauri build    # make the installer in src-tauri\target\release\bundle
+```
+
+Every push to `main` builds Quill on Windows with GitHub Actions and attaches the installers to the run. Pushing a tag like `v0.1.0` publishes a release.
+
+## How it's put together
+
+```
+src-tauri/src/
+  listing.rs    fast directory reads + natural sort
+  ops.rs        copy/move with progress, Recycle Bin, rename, bulk rename
+  search.rs     streaming recursive search
+  watcher.rs    live folder updates (ReadDirectoryChangesW via notify)
+  protocol.rs   quill:// for icons, thumbnails and plugin files
+  win/          Windows shell: Open with, native menu, icons, clipboard, drives
+src/
+  lib/store.svelte.ts   tabs, selection, settings
+  lib/actions.ts        everything you can do to files
+  lib/components/       the interface
+```
+
+The UI is Svelte 5 with no UI framework. The Rust side is about 3,000 lines. Quill was built from scratch, with ideas taken from open source explorers like Explorer++, Double Commander and Total Commander. Thanks to them.
+
+## License
+
+[MIT](LICENSE) © 2026 David LaBarre

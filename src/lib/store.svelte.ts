@@ -1,0 +1,485 @@
+import { api, nextId, type Drive, type Entry, type ListOpts, type Place, type SortKey, type SysInfo } from "./api";
+import { basename, join } from "./fmt";
+
+// ---------------------------------------------------------------- system
+
+export const sys: SysInfo = $state({
+  platform: "windows",
+  mica: false,
+  accent: null,
+  light: true,
+  home: "",
+  sep: "\\",
+  version: "0.1.0",
+});
+
+// ---------------------------------------------------------------- settings
+
+export type Theme = "system" | "light" | "dark";
+export type ViewMode = "details" | "grid";
+export type Density = "compact" | "comfortable";
+
+export type Settings = {
+  theme: Theme;
+  accent: string; // "system" or a hex colour
+  density: Density;
+  view: ViewMode;
+  sort: SortKey;
+  desc: boolean;
+  foldersFirst: boolean;
+  showHidden: boolean;
+  showExtensions: boolean;
+  confirmDelete: boolean;
+  preview: boolean;
+  previewWidth: number;
+  sidebarWidth: number;
+  restoreTabs: boolean;
+  gridSize: number;
+  pinned: string[];
+};
+
+const defaults: Settings = {
+  theme: "system",
+  accent: "system",
+  density: "comfortable",
+  view: "details",
+  sort: "name",
+  desc: false,
+  foldersFirst: true,
+  showHidden: false,
+  showExtensions: true,
+  confirmDelete: false,
+  preview: false,
+  previewWidth: 340,
+  sidebarWidth: 232,
+  restoreTabs: true,
+  gridSize: 112,
+  pinned: [],
+};
+
+function loadSettings(): Settings {
+  try {
+    return { ...defaults, ...JSON.parse(localStorage.getItem("quill.settings") ?? "{}") };
+  } catch {
+    return { ...defaults };
+  }
+}
+
+export const settings: Settings = $state(loadSettings());
+
+export function saveSettings() {
+  try {
+    localStorage.setItem("quill.settings", JSON.stringify($state.snapshot(settings)));
+  } catch {
+    /* storage may be unavailable */
+  }
+}
+
+export function listOpts(): ListOpts {
+  return {
+    sort: settings.sort,
+    desc: settings.desc,
+    foldersFirst: settings.foldersFirst,
+    showHidden: settings.showHidden,
+  };
+}
+
+// ---------------------------------------------------------------- places
+
+export const nav = $state({
+  places: [] as Place[],
+  drives: [] as Drive[],
+  recent: [] as string[],
+});
+
+export async function refreshDrives() {
+  try {
+    nav.drives = await api.drives();
+  } catch {
+    /* ignore */
+  }
+}
+
+function pushRecent(path: string) {
+  nav.recent = [path, ...nav.recent.filter((p) => p !== path)].slice(0, 30);
+}
+
+// ---------------------------------------------------------------- tabs
+
+export type SearchState = {
+  query: string;
+  root: string;
+  running: boolean;
+  scanned: number;
+  id: number;
+};
+
+export function entryPath(tab: Tab, e: Entry): string {
+  return join(e.p ?? tab.path, e.n);
+}
+
+export function entryKey(e: Entry): string {
+  return e.p ? join(e.p, e.n) : e.n;
+}
+
+export class Tab {
+  readonly id = nextId();
+  path = $state("");
+  entries: Entry[] = $state.raw([]);
+  total = $state(0);
+  loading = $state(false);
+  error: string | null = $state(null);
+  filter = $state("");
+  search: SearchState | null = $state(null);
+  selected: Set<string> = $state.raw(new Set());
+  focus: string | null = $state(null);
+  anchor: string | null = null;
+  renaming: string | null = $state(null);
+  back: string[] = $state([]);
+  forward: string[] = $state([]);
+  scrollTop = 0;
+  /** Keys of rows that should look "cut" (clipboard). */
+  private gen = 0;
+
+  title = $derived(this.search ? `Search: ${this.search.query}` : basename(this.path) || "Quill");
+
+  visible: Entry[] = $derived.by(() => {
+    const f = this.filter.trim().toLowerCase();
+    if (!f || this.search) return this.entries;
+    const words = f.split(/\s+/);
+    return this.entries.filter((e) => {
+      const n = e.n.toLowerCase();
+      return words.every((w) => n.includes(w));
+    });
+  });
+
+  constructor(path: string) {
+    this.path = path;
+  }
+
+  async navigate(path: string, opts: { history?: boolean; keepFilter?: boolean } = {}) {
+    if (!path) return;
+    this.cancelSearch();
+    if (opts.history !== false && this.path && this.path !== path) {
+      this.back = [...this.back, this.path].slice(-100);
+      this.forward = [];
+    }
+    if (!opts.keepFilter) this.filter = "";
+    this.selected = new Set();
+    this.focus = null;
+    this.anchor = null;
+    this.scrollTop = 0;
+    this.path = path;
+    await this.load();
+  }
+
+  /** Reload the current folder, keeping selection and scroll. */
+  async load(quiet = false) {
+    if (this.search) return;
+    const gen = ++this.gen;
+    if (!quiet) this.loading = true;
+    let acc: Entry[] = [];
+    const firstPaint = !quiet;
+    try {
+      const meta = await api.listDir(this.id, this.path, listOpts(), gen, (b) => {
+        if (b.gen !== gen) return;
+        if (b.offset === 0) acc = [];
+        acc.push(...b.entries);
+        this.total = b.total;
+        if (firstPaint || b.done) {
+          this.entries = acc.slice();
+          this.error = null;
+          if (b.offset === 0) this.loading = false;
+        }
+      });
+      if (gen !== this.gen) return;
+      if (meta.path !== this.path) this.path = meta.path;
+      this.entries = acc;
+      this.error = null;
+      // Drop selection for items that disappeared.
+      if (this.selected.size) {
+        const names = new Set(acc.map((e) => e.n));
+        const next = new Set([...this.selected].filter((k) => names.has(k)));
+        if (next.size !== this.selected.size) this.selected = next;
+      }
+      pushRecent(this.path);
+      api.watch(this.id, this.path).catch(() => {});
+    } catch (err) {
+      if (gen !== this.gen || String(err) === "superseded") return;
+      this.entries = [];
+      this.total = 0;
+      this.error = String(err);
+    } finally {
+      if (gen === this.gen) this.loading = false;
+    }
+  }
+
+  goBack() {
+    const prev = this.back.at(-1);
+    if (!prev) return;
+    this.back = this.back.slice(0, -1);
+    this.forward = [this.path, ...this.forward];
+    this.navigate(prev, { history: false });
+  }
+
+  goForward() {
+    const next = this.forward[0];
+    if (!next) return;
+    this.forward = this.forward.slice(1);
+    this.back = [...this.back, this.path];
+    this.navigate(next, { history: false });
+  }
+
+  async runSearch(query: string) {
+    const q = query.trim();
+    if (!q) return this.cancelSearch();
+    this.cancelSearch();
+    const id = nextId();
+    this.search = { query: q, root: this.path, running: true, scanned: 0, id };
+    this.entries = [];
+    this.selected = new Set();
+    this.focus = null;
+    let acc: Entry[] = [];
+    let last = 0;
+    try {
+      await api.search(id, this.path, q, settings.showHidden, (b) => {
+        if (this.search?.id !== id) return;
+        acc.push(...b.entries);
+        this.search.scanned = b.scanned;
+        const now = performance.now();
+        if (b.done || now - last > 120) {
+          last = now;
+          this.entries = acc.slice();
+        }
+        if (b.done) this.search.running = false;
+      });
+    } catch (err) {
+      toast(String(err), "error");
+    } finally {
+      if (this.search?.id === id) {
+        this.search.running = false;
+        this.entries = acc;
+      }
+    }
+  }
+
+  cancelSearch() {
+    if (!this.search) return;
+    api.cancel(this.search.id).catch(() => {});
+    this.search = null;
+  }
+
+  exitSearch() {
+    if (!this.search) return;
+    this.cancelSearch();
+    this.filter = "";
+    this.load();
+  }
+
+  selectedEntries(): Entry[] {
+    if (!this.selected.size) return [];
+    return this.visible.filter((e) => this.selected.has(entryKey(e)));
+  }
+
+  selectedPaths(): string[] {
+    return this.selectedEntries().map((e) => entryPath(this, e));
+  }
+
+  focusedEntry(): Entry | undefined {
+    if (!this.focus) return undefined;
+    return this.visible.find((e) => entryKey(e) === this.focus);
+  }
+
+  select(keys: string[], focus?: string) {
+    this.selected = new Set(keys);
+    if (focus !== undefined) this.focus = focus;
+    if (keys.length) this.anchor = focus ?? keys[0];
+  }
+
+  dispose() {
+    this.gen++;
+    this.cancelSearch();
+    api.unwatch(this.id).catch(() => {});
+  }
+}
+
+export const app = $state({
+  tabs: [] as Tab[],
+  active: 0,
+});
+
+export function activeTab(): Tab {
+  return app.tabs[app.active] ?? app.tabs[0];
+}
+
+export function openTab(path: string, activate = true): Tab {
+  const t = new Tab(path);
+  const at = Math.min(app.active + 1, app.tabs.length);
+  app.tabs.splice(at, 0, t);
+  if (activate) app.active = at;
+  t.load();
+  persistTabs();
+  return t;
+}
+
+export function closeTab(index: number) {
+  if (app.tabs.length <= 1) {
+    // Closing the last tab just resets it to home.
+    activeTab().navigate(sys.home);
+    return;
+  }
+  const [t] = app.tabs.splice(index, 1);
+  t.dispose();
+  if (app.active >= app.tabs.length) app.active = app.tabs.length - 1;
+  else if (index < app.active) app.active--;
+  closedTabs.push(t.path);
+  persistTabs();
+}
+
+const closedTabs: string[] = [];
+export function reopenClosedTab() {
+  const p = closedTabs.pop();
+  if (p) openTab(p);
+}
+
+export function persistTabs() {
+  try {
+    localStorage.setItem(
+      "quill.tabs",
+      JSON.stringify({ paths: app.tabs.map((t) => t.search?.root ?? t.path), active: app.active }),
+    );
+  } catch {
+    /* ignore */
+  }
+}
+
+export function savedTabs(): { paths: string[]; active: number } | null {
+  try {
+    const v = JSON.parse(localStorage.getItem("quill.tabs") ?? "null");
+    return v && Array.isArray(v.paths) && v.paths.length ? v : null;
+  } catch {
+    return null;
+  }
+}
+
+// ---------------------------------------------------------------- UI chrome
+
+export type MenuItem =
+  | {
+      label: string;
+      icon?: any;
+      iconUrl?: string;
+      shortcut?: string;
+      danger?: boolean;
+      bold?: boolean;
+      disabled?: boolean;
+      checked?: boolean;
+      run?: () => void;
+      submenu?: MenuItem[] | (() => Promise<MenuItem[]>);
+    }
+  | "-";
+
+export const ui = $state({
+  menu: null as null | { x: number; y: number; items: MenuItem[] },
+  palette: false,
+  settings: false,
+  focusAddress: 0,
+  focusSearch: 0,
+  clipboardKeys: new Set<string>() as Set<string>,
+  clipboardCut: false,
+  dragging: null as null | { count: number; label: string; x: number; y: number; target: string | null; copy: boolean },
+  bulkRename: null as null | string[],
+  properties: null as null | string[],
+});
+
+// ---------------------------------------------------------------- toasts
+
+export type Toast = {
+  id: number;
+  text: string;
+  kind: "info" | "error" | "success";
+  action?: { label: string; run: () => void };
+};
+
+export const toasts: Toast[] = $state([]);
+
+export function toast(text: string, kind: Toast["kind"] = "info", action?: Toast["action"], ms = 4200) {
+  const t: Toast = { id: nextId(), text, kind, action };
+  toasts.push(t);
+  if (toasts.length > 4) toasts.shift();
+  setTimeout(() => dismissToast(t.id), kind === "error" ? ms + 2500 : ms);
+}
+
+export function dismissToast(id: number) {
+  const i = toasts.findIndex((t) => t.id === id);
+  if (i >= 0) toasts.splice(i, 1);
+}
+
+// ---------------------------------------------------------------- operations
+
+export type Job = {
+  id: number;
+  label: string;
+  done: number;
+  total: number;
+  current: string;
+  phase: string;
+};
+
+export const jobs: Job[] = $state([]);
+
+// ---------------------------------------------------------------- undo
+
+type Undo = { label: string; run: () => Promise<void> };
+const undoStack: Undo[] = [];
+
+export function pushUndo(label: string, run: () => Promise<void>) {
+  undoStack.push({ label, run });
+  if (undoStack.length > 50) undoStack.shift();
+}
+
+export async function undo() {
+  const u = undoStack.pop();
+  if (!u) {
+    toast("Nothing to undo");
+    return;
+  }
+  try {
+    await u.run();
+    toast(`Undid ${u.label}`, "success");
+  } catch (e) {
+    toast(`Couldn't undo ${u.label}: ${e}`, "error");
+  }
+  refreshAll();
+}
+
+export function refreshAll() {
+  for (const t of app.tabs) t.load(true);
+}
+
+// ---------------------------------------------------------------- dialogs
+
+export type DialogSpec =
+  | { kind: "confirm"; title: string; message: string; confirm: string; danger?: boolean; resolve: (v: boolean) => void }
+  | { kind: "conflict"; conflicts: import("./api").Conflict[]; mode: "copy" | "move"; resolve: (v: import("./api").Policy | null) => void }
+  | { kind: "prompt"; title: string; label: string; value: string; confirm: string; resolve: (v: string | null) => void };
+
+export const dialogs: { current: DialogSpec | null } = $state({ current: null });
+
+export function confirmDialog(title: string, message: string, confirm: string, danger = false) {
+  return new Promise<boolean>((resolve) => {
+    dialogs.current = { kind: "confirm", title, message, confirm, danger, resolve };
+  });
+}
+
+export function conflictDialog(conflicts: import("./api").Conflict[], mode: "copy" | "move") {
+  return new Promise<import("./api").Policy | null>((resolve) => {
+    dialogs.current = { kind: "conflict", conflicts, mode, resolve };
+  });
+}
+
+export function promptDialog(title: string, label: string, value: string, confirm: string) {
+  return new Promise<string | null>((resolve) => {
+    dialogs.current = { kind: "prompt", title, label, value, confirm, resolve };
+  });
+}
