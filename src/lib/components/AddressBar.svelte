@@ -17,11 +17,14 @@
 
   const segs = $derived(segments(tab.search ? tab.search.root : tab.path));
 
-  // Keep the end of a long path in view.
+  // Keep the end of a long path in view, and fade the cut-off start.
+  let clipped = $state(false);
   $effect(() => {
     void segs;
     tick().then(() => {
-      if (crumbs) crumbs.scrollLeft = crumbs.scrollWidth;
+      if (!crumbs) return;
+      crumbs.scrollLeft = crumbs.scrollWidth;
+      clipped = crumbs.scrollLeft > 0;
     });
   });
 
@@ -141,7 +144,7 @@
       </ul>
     {/if}
   {:else}
-    <div class="crumbs" bind:this={crumbs} ondblclick={startEdit} role="navigation" aria-label="Path">
+    <div class="crumbs" class:clipped bind:this={crumbs} onscroll={() => (clipped = (crumbs?.scrollLeft ?? 0) > 0)} ondblclick={startEdit} role="navigation" aria-label="Path">
       {#each segs as seg, i (seg.path)}
         <button
           class="crumb"
@@ -190,6 +193,10 @@
     padding-left: 4px;
     white-space: nowrap;
     scrollbar-width: none;
+  }
+  .crumbs.clipped {
+    mask-image: linear-gradient(to right, transparent 0, #000 36px);
+    -webkit-mask-image: linear-gradient(to right, transparent 0, #000 36px);
   }
   .crumbs::-webkit-scrollbar {
     display: none;

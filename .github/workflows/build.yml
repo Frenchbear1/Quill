@@ -82,6 +82,14 @@ jobs:
               $ep.Param[0] = New-Object System.Drawing.Imaging.EncoderParameter ([System.Drawing.Imaging.Encoder]::Quality), 70L
               $bmp.Save("smoke/windows.jpg", $codec, $ep)
               $script:shot = [Convert]::ToBase64String([IO.File]::ReadAllBytes("smoke/windows.jpg"))
+              Add-Type -Namespace W -Name U -MemberDefinition '[DllImport("user32.dll")] public static extern bool ShowWindow(System.IntPtr h, int c);'
+              $p.Refresh()
+              [W.U]::ShowWindow($p.MainWindowHandle, 6) | Out-Null
+              Start-Sleep -Seconds 8
+              $q = Get-Process -Id $p.Id
+              $views = @(Get-Process msedgewebview2 -ErrorAction SilentlyContinue)
+              $vPriv = ($views | Measure-Object PrivateMemorySize64 -Sum).Sum / 1MB
+              "[minimized] quill.exe private {0:N1} MB | WebView2 x{1} private {2:N1} MB | total private {3:N1} MB" -f ($q.PrivateMemorySize64/1MB), $views.Count, $vPriv, (($q.PrivateMemorySize64/1MB) + $vPriv) | Tee-Object -Append smoke/memory.txt
             }
             Stop-Process -Id $p.Id -Force
             Start-Sleep -Seconds 3
@@ -89,8 +97,6 @@ jobs:
             Start-Sleep -Seconds 2
           }
           Measure-Quill "default" $null
-          Measure-Quill "lean" "--renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --no-pings --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,Translate,OptimizationHints,MediaRouter"
-          Measure-Quill "lean-nogpu" "--disable-gpu --renderer-process-limit=1 --disable-background-networking --disable-component-update --disable-extensions --no-pings --disable-features=msWebOOUI,msPdfOOUI,msSmartScreenProtection,AutofillServerCommunication,Translate,OptimizationHints,MediaRouter"
           Get-Content smoke/memory.txt
           "SCREENSHOT-BEGIN"
           for ($i = 0; $i -lt $script:shot.Length; $i += 2000) { $script:shot.Substring($i, [Math]::Min(2000, $script:shot.Length - $i)) }

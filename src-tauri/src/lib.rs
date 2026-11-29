@@ -38,6 +38,26 @@ pub fn plugins_dir(app: &tauri::AppHandle) -> PathBuf {
         .join("plugins")
 }
 
+/// Ask WebView2 to shed memory while Quill is minimized, and to go back to
+/// normal when it's brought back.
+#[cfg(windows)]
+fn set_low_memory(window: &tauri::WebviewWindow, low: bool) {
+    let _ = window.with_webview(move |wv| unsafe {
+        use webview2_com::Microsoft::Web::WebView2::Win32::*;
+        use wcore::Interface;
+        if let Ok(core) = wv.controller().CoreWebView2() {
+            if let Ok(c19) = core.cast::<ICoreWebView2_19>() {
+                let level = if low {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_LOW
+                } else {
+                    COREWEBVIEW2_MEMORY_USAGE_TARGET_LEVEL_NORMAL
+                };
+                let _ = c19.SetMemoryUsageTargetLevel(level);
+            }
+        }
+    });
+}
+
 #[cfg_attr(mobile, tauri::mobile_entry_point)]
 pub fn run() {
     let pool = Arc::new(protocol::Pool::new(3));
@@ -57,10 +77,32 @@ pub fn run() {
                 responder.respond(protocol::handle(&dir, &request));
             }));
         })
+        .on_window_event(|_window, _event| {
+            #[cfg(windows)]
+            {
+                use tauri::WindowEvent;
+                let Some(wv) = _window.app_handle().get_webview_window(_window.label()) else { return };
+                match _event {
+                    WindowEvent::Resized(_) if wv.is_minimized().unwrap_or(false) => set_low_memory(&wv, true),
+                    WindowEvent::Focused(true) => set_low_memory(&wv, false),
+                    _ => {}
+                }
+            }
+        })
         .setup(|app| {
             let state = app.state::<AppState>();
             state.watchers.start_pump(app.handle().clone());
             if let Some(window) = app.get_webview_window("main") {
+                // Fit small screens: never open bigger than ~92% of the monitor.
+                if let (Ok(Some(mon)), Ok(size)) = (window.current_monitor(), window.outer_size()) {
+                    let area = mon.size();
+                    let max_w = (area.width as f64 * 0.92) as u32;
+                    let max_h = (area.height as f64 * 0.88) as u32;
+                    if size.width > max_w || size.height > max_h {
+                        let _ = window.set_size(tauri::PhysicalSize::new(size.width.min(max_w), size.height.min(max_h)));
+                        let _ = window.center();
+                    }
+                }
                 // Safety net: the UI shows the window once it has painted, but never
                 // leave it hidden if something goes wrong in the page.
                 let w = window.clone();

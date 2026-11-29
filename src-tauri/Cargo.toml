@@ -25,6 +25,9 @@ dirs = "6"
 png = "0.17"
 
 [target.'cfg(windows)'.dependencies]
+# Same versions Tauri already uses, so these add nothing to compile.
+webview2-com = "0.39"
+wcore = { package = "windows-core", version = "0.62" }
 windows = { version = "0.61", features = [
   "Win32_Foundation",
   "Win32_Storage_FileSystem",
