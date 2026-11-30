@@ -1,7 +1,7 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, RotateCcw, FileText, NotebookPen, FileType, Sheet, Presentation,
+  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, RotateCcw, FolderGit2, FileText, NotebookPen, FileType, Sheet, Presentation,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
 import { executableExts, previewKind } from "./filetypes";
@@ -15,6 +15,7 @@ import { pluginMenuItems } from "./plugins.svelte";
 import { newTerminal } from "./term/terms.svelte";
 import { GROUPS, VIEWS, type GroupBy, type ViewMode } from "./views";
 import { moveLook } from "./looks.svelte";
+import { isProjectsRoot, proj } from "./projects/store.svelte";
 import { addSection, isPinned, pin, pinTargets, togglePinned, unpin } from "./sidebar.svelte";
 
 // ---------------------------------------------------------------- opening
@@ -627,6 +628,9 @@ export function backgroundMenu(tab: Tab): MenuItem[] {
     ...(isWindows ? [{ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab) }] : []),
     { label: "Copy folder path", icon: ClipboardCopy, run: () => navigator.clipboard.writeText(tab.path).then(() => toast("Copied path")) },
   ];
+  if (isProjectsRoot(tab.path) && proj.filesFor.has(tab.id)) {
+    items.push({ label: "Show as Projects", icon: FolderGit2, run: () => (proj.filesFor = new Set([...proj.filesFor].filter((x) => x !== tab.id))) });
+  }
   if (!tab.virtual) {
     items.push(pinItems([{ path: tab.path, dir: true }]));
     items.push({ label: "Customize folder icon…", icon: Palette, run: () => (ui.looks = [tab.path]) });

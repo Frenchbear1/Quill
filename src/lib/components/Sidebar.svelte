@@ -2,7 +2,7 @@
   import {
     House, Monitor, Download, FileText, Image, Music, Video, HardDrive, Usb, Disc, Server, PinOff, ChevronRight,
     Columns2, Info, SquareTerminal, ClipboardCopy, Clock, Sparkles, UserRound, Pencil, EyeOff, FolderPlus, Eye,
-    RotateCcw, ArrowUp, ArrowDown, Trash2, ExternalLink, Palette, Cloud, Images,
+    RotateCcw, ArrowUp, ArrowDown, Trash2, ExternalLink, Palette, Cloud, Images, FolderGit2,
   } from "@lucide/svelte";
   import { basename, size } from "../fmt";
   import {
@@ -13,8 +13,9 @@
   import { api } from "../api";
   import {
     addSection, deleteSection, moveItem, moveSection, pin, pinTargets, removeItem, renameItem, renameSection, resetSide,
-    restore, saveSide, side, toggleSection, type SideItem, type SideSection,
+    PROJECTS, restore, saveSide, side, toggleSection, type SideItem, type SideSection,
   } from "../sidebar.svelte";
+  import { isProjectsRoot, proj } from "../projects/store.svelte";
   import FileIcon from "./FileIcon.svelte";
 
   const placeIcons: Record<string, any> = {
@@ -46,6 +47,10 @@
   type Resolved = { path: string; label: string; Icon?: any; dir: boolean; virtual: boolean };
 
   function resolve(it: SideItem): Resolved | null {
+    if (it.ref === `page:${PROJECTS}`) {
+      const root = proj.config?.root;
+      return root ? { path: root, label: it.label || "Projects", Icon: FolderGit2, dir: true, virtual: false } : null;
+    }
     if (it.ref.startsWith("page:")) {
       const p = it.ref.slice(5);
       const info = pageInfo[p];
@@ -74,7 +79,10 @@
       return;
     }
     if (e.button === 1 || e.ctrlKey) openTab(r.path, !e.ctrlKey);
-    else activeTab().navigate(r.path);
+    else {
+      if (isProjectsRoot(r.path)) proj.filesFor = new Set([...proj.filesFor].filter((x) => x !== activeTab().id));
+      activeTab().navigate(r.path);
+    }
   }
 
   // ------------------------------------------------------------ menus

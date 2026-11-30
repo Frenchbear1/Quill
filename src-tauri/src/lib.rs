@@ -7,6 +7,8 @@ mod listing;
 mod model;
 mod newfile;
 mod places_extra;
+mod projects;
+mod commands_projects;
 mod ops;
 mod platform;
 mod protocol;
@@ -259,6 +261,22 @@ pub fn run() {
             commands::bin_list,
             commands::bin_restore,
             commands::bin_purge,
+            commands_projects::projects_config,
+            commands_projects::projects_set_config,
+            commands_projects::projects_scan,
+            commands_projects::projects_auth,
+            commands_projects::projects_switch,
+            commands_projects::projects_logout,
+            commands_projects::projects_links,
+            commands_projects::projects_sync,
+            commands_projects::projects_sync_cancel,
+            commands_projects::projects_retry,
+            commands_projects::projects_fix,
+            commands_projects::projects_play,
+            commands_projects::projects_stop_serving,
+            commands_projects::projects_serving,
+            commands_projects::projects_editors,
+            commands_projects::projects_open_in,
             commands::launch_paths,
             commands::default_app_status,
             commands::set_default_app,

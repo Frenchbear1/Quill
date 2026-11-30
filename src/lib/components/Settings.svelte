@@ -12,6 +12,8 @@
   import { loadPluginManifests, plugins } from "../plugins.svelte";
   import Modal from "./Modal.svelte";
   import Shortcuts from "./Shortcuts.svelte";
+  import { proj, saveConfig, loadConfig as loadProjects } from "../projects/store.svelte";
+  loadProjects();
 
   const accents = ["#5b47e6", "#2f6fd6", "#0f8b8d", "#1f8a56", "#c2571a", "#c4314b", "#a1459e"];
 
@@ -262,6 +264,30 @@
       </select>
     </div>
     <p class="note muted">Right-click a preset button to edit it. Ctrl+` opens the terminal right where you are.</p>
+  </section>
+
+  <section>
+    <h3>Projects (Streamline)</h3>
+    <div class="row">
+      <span>GitHub projects folder</span>
+      <div class="pick">
+        <input class="field text" value={proj.config?.root ?? ""} placeholder="Not set" onchange={(e) => saveConfig({ root: e.currentTarget.value.trim() })} aria-label="GitHub projects folder" />
+        <button class="btn" onclick={() => { const t = activeTab(); if (t && !t.virtual) saveConfig({ root: t.path }); }}>Use this folder</button>
+      </div>
+    </div>
+    <p class="note muted">Opening this folder shows your projects with Play, status and Update Local GitHub. Quill brought over Streamline's settings and Play setups the first time.</p>
+    <div class="row">
+      <span>Account to update</span>
+      <input class="field text" value={proj.config?.owner ?? ""} placeholder="Whoever is signed in" onchange={(e) => saveConfig({ owner: e.currentTarget.value.trim() })} aria-label="Account to update" />
+    </div>
+    <div class="row">
+      <span>Skip these repositories</span>
+      <input class="field text" value={(proj.config?.excluded ?? []).join(", ")} placeholder="name, name" onchange={(e) => saveConfig({ excluded: e.currentTarget.value.split(",").map((x) => x.trim()).filter(Boolean) })} aria-label="Repositories to skip" />
+    </div>
+    <div class="row">
+      <span>Update this many at once</span>
+      <input class="field text num-in" type="number" min="1" max="16" value={proj.config?.parallel ?? 8} onchange={(e) => saveConfig({ parallel: Math.max(1, Math.min(16, Number(e.currentTarget.value) || 8)) })} aria-label="Projects to update at once" />
+    </div>
   </section>
 
   <section>
@@ -518,5 +544,23 @@
   .spacing .end {
     font-size: var(--t-xs);
     color: var(--text-3);
+  }
+  .pick {
+    display: flex;
+    gap: 6px;
+    align-items: center;
+  }
+  .field.text {
+    height: 30px;
+    padding: 0 8px;
+    border-radius: var(--r-md);
+    border: 1px solid var(--line);
+    background: var(--surface);
+    width: 230px;
+    user-select: text;
+    -webkit-user-select: text;
+  }
+  .field.num-in {
+    width: 70px;
   }
 </style>

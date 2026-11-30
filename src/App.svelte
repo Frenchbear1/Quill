@@ -29,6 +29,8 @@
   import LookDialog from "./lib/components/LookDialog.svelte";
   import Home from "./lib/components/Home.svelte";
   import ContentResults from "./lib/components/ContentResults.svelte";
+  import ProjectsView from "./lib/components/ProjectsView.svelte";
+  import { isProjectsRoot, loadConfig as loadProjects, proj } from "./lib/projects/store.svelte";
 
   let ready = $state(false);
   const tab = $derived(app.tabs[app.active]);
@@ -45,6 +47,7 @@
       applyTheme();
       const [places] = await Promise.all([api.places().catch(() => []), refreshDrives()]);
       nav.places = places;
+      loadProjects();
       const launched = await api.launchPaths().catch(() => [] as string[]);
       const saved = settings.restoreTabs ? savedTabs() : null;
       if (saved) {
@@ -220,11 +223,13 @@
               <ContentResults {tab} />
             {:else if tab.path === HOME && !tab.search}
               <Home {tab} />
+            {:else if !tab.search && isProjectsRoot(tab.path) && !proj.filesFor.has(tab.id)}
+              <ProjectsView {tab} />
             {:else}
               <FileView {tab} />
             {/if}
           {/key}
-          {#if terms.sessions.length || ui.terminalOpen || editor.path || (settings.preview && tab.path !== HOME)}
+          {#if terms.sessions.length || ui.terminalOpen || editor.path || (settings.preview && tab.path !== HOME && !(isProjectsRoot(tab.path) && !proj.filesFor.has(tab.id)))}
             <RightPane {tab} />
           {/if}
         </div>

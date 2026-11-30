@@ -7,7 +7,8 @@ import { BIN, FORYOU, GALLERY, HOME, RECENT, saveSettings, settings } from "./st
 export type SideItem = { ref: string; label?: string; dir?: boolean };
 export type SideSection = { id: string; title: string; collapsed?: boolean; drives?: boolean; items: SideItem[] };
 
-const PAGES = [HOME, RECENT, FORYOU, GALLERY];
+export const PROJECTS = "quill:projects";
+const PAGES = [HOME, RECENT, FORYOU, GALLERY, PROJECTS];
 const PLACES = [
   "home", "desktop", "downloads", "documents", "pictures", "music", "videos",
   "onedrive", "onedrive2", "onedrive3", "icloud", "icloudphotos",
