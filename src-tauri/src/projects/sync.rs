@@ -92,8 +92,14 @@ pub fn same_url(a: &str, b: &str) -> bool {
 }
 
 fn same_path(a: &str, b: &Path) -> bool {
-    let n = |s: &str| s.replace('\\', "/").trim_end_matches('/').to_lowercase();
-    n(a) == n(&b.to_string_lossy())
+    // Canonical forms, so 8.3 short names (C:\Users\RUNNER~1) and slashes don't matter.
+    let canon = |p: &Path| {
+        let c = std::fs::canonicalize(p).unwrap_or_else(|_| p.to_path_buf());
+        let s = c.to_string_lossy().replace('\\', "/");
+        let s = s.strip_prefix("//?/").unwrap_or(&s).trim_end_matches('/').to_string();
+        if cfg!(windows) { s.to_lowercase() } else { s }
+    };
+    canon(Path::new(a)) == canon(b)
 }
 
 /// git with hooks and fsmonitor turned off, so updating can't run anything from a repository.
@@ -687,7 +693,8 @@ mod tests {
         // 2. new commit upstream → updated
         std::fs::write(remote.join("a.txt"), "two").unwrap();
         sh(&remote, &["commit", "-qam", "two"]);
-        assert_eq!(sync_one(&g, &r, &root.join("demo"), &staging).state, "Updated");
+        let up = sync_one(&g, &r, &root.join("demo"), &staging);
+        assert_eq!(up.state, "Updated", "{}", up.detail);
         assert_eq!(std::fs::read_to_string(root.join("demo/a.txt")).unwrap(), "two");
         // 3. local edit + upstream change → paused, edit kept
         std::fs::write(root.join("demo/a.txt"), "mine").unwrap();
