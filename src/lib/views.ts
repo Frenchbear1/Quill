@@ -38,25 +38,44 @@ export type Layout = {
   shape: "tile" | "row" | "tileWide";
 };
 
-export function layoutFor(view: ViewMode, compact: boolean): Layout {
-  switch (view) {
-    case "xl":
-      return { itemW: 236, itemH: 268, icon: 196, shape: "tile" };
-    case "large":
-      return { itemW: 142, itemH: 168, icon: 100, shape: "tile" };
-    case "medium":
-      return { itemW: 104, itemH: 112, icon: 52, shape: "tile" };
-    case "small":
-      return { itemW: 210, itemH: compact ? 24 : 28, icon: 16, shape: "row" };
-    case "list":
-      return { itemW: 250, itemH: compact ? 24 : 28, icon: 16, shape: "row", columnMajor: true };
-    case "tiles":
-      return { itemW: 264, itemH: 70, icon: 44, shape: "tileWide" };
-    case "content":
-      return { itemW: 0, itemH: 66, icon: 40, shape: "row" };
-    default:
-      return { itemW: 0, itemH: compact ? 26 : 32, icon: compact ? 16 : 18, shape: "row" };
-  }
+/** How much room each view gets, at classic spacing (s = 1). */
+const ROOMY: Record<ViewMode, { w: number; h: number; icon: number; shape: Layout["shape"]; columnMajor?: boolean }> = {
+  xl: { w: 236, h: 268, icon: 196, shape: "tile" },
+  large: { w: 142, h: 168, icon: 100, shape: "tile" },
+  medium: { w: 104, h: 112, icon: 52, shape: "tile" },
+  small: { w: 210, h: 28, icon: 16, shape: "row" },
+  list: { w: 250, h: 28, icon: 16, shape: "row", columnMajor: true },
+  details: { w: 0, h: 32, icon: 18, shape: "row" },
+  tiles: { w: 264, h: 70, icon: 44, shape: "tileWide" },
+  content: { w: 0, h: 66, icon: 40, shape: "row" },
+};
+
+/** The least room each view can get and still be readable (super slim). */
+const SLIM: Record<ViewMode, { w: number; h: number; icon?: number }> = {
+  xl: { w: 204, h: 232 },
+  large: { w: 108, h: 140 },
+  medium: { w: 62, h: 92 },
+  small: { w: 170, h: 20 },
+  list: { w: 200, h: 20 },
+  details: { w: 0, h: 20, icon: 16 },
+  tiles: { w: 214, h: 50, icon: 36 },
+  content: { w: 0, h: 44, icon: 30 },
+};
+
+/** Size of each item for a view, given the spacing setting (0 – 100). */
+export function layoutFor(view: ViewMode, spacing: number): Layout {
+  const r = ROOMY[view] ?? ROOMY.details;
+  const m = SLIM[view] ?? SLIM.details;
+  // 0 → slim, 75 → classic, 100 → a third roomier than classic.
+  const s = Math.max(0, Math.min(100, spacing)) / 75;
+  const at = (a: number, b: number) => Math.round(a + (b - a) * s);
+  return {
+    itemW: r.w ? at(m.w, r.w) : 0,
+    itemH: at(m.h, r.h),
+    icon: m.icon ? Math.round(Math.min(r.icon * 1.15, m.icon + (r.icon - m.icon) * s)) : r.icon,
+    shape: r.shape,
+    columnMajor: r.columnMajor,
+  };
 }
 
 const DAY = 86_400_000;

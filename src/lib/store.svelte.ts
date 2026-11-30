@@ -24,6 +24,10 @@ export type Settings = {
   theme: Theme;
   accent: string; // "system" or a hex colour
   density: Density;
+  /** 0 = super slim … 100 = roomy (75 is the classic comfortable look) */
+  spacing: number;
+  /** "one" = a single button that slides out Back/Forward/Up/Refresh */
+  navStyle: "one" | "all";
   view: ViewMode;
   group: GroupBy;
   sort: SortKey;
@@ -80,6 +84,8 @@ const defaults: Settings = {
   theme: "system",
   accent: "system",
   density: "comfortable",
+  spacing: 75,
+  navStyle: "one",
   view: "details",
   group: "none",
   sort: "name",
@@ -115,6 +121,7 @@ function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem("quill.settings") ?? "{}");
     if (saved.view === "grid") saved.view = "medium"; // from 0.3
+    if (saved.spacing === undefined && saved.density === "compact") saved.spacing = 38; // from 0.4
     return { ...defaults, ...saved, term: { ...defaults.term, ...(saved.term ?? {}) } };
   } catch {
     return { ...defaults };

@@ -9,6 +9,7 @@
   import AddressBar from "./AddressBar.svelte";
   import { goUp, newItems, setSort, showMenu, togglePreview } from "../actions";
   import ViewButton from "./ViewButton.svelte";
+  import NavButton from "./NavButton.svelte";
   import { tick } from "svelte";
 
   let { tab }: { tab: Tab } = $props();
@@ -124,20 +125,24 @@
 </script>
 
 <div class="toolbar">
-  <div class="nav">
-    <button class="icon-btn" title="Back (Alt+Left)" aria-label="Back" disabled={!tab.back.length} onclick={() => tab.goBack()}>
-      <ArrowLeft size={17} />
-    </button>
-    <button class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward" disabled={!tab.forward.length} onclick={() => tab.goForward()}>
-      <ArrowRight size={17} />
-    </button>
-    <button class="icon-btn" title="Up (Alt+Up)" aria-label="Up" disabled={tab.virtual || (!tab.search && !dirname(tab.path))} onclick={() => goUp(tab)}>
-      <ArrowUp size={17} />
-    </button>
-    <button class="icon-btn" title="Refresh (F5)" aria-label="Refresh" onclick={() => tab.load()}>
-      {#if tab.loading}<span class="spin"><LoaderCircle size={16} /></span>{:else}<RotateCw size={15} />{/if}
-    </button>
-  </div>
+  {#if settings.navStyle === "all"}
+    <div class="nav">
+      <button class="icon-btn" title="Back (Alt+Left)" aria-label="Back" disabled={!tab.back.length} onclick={() => tab.goBack()}>
+        <ArrowLeft size={17} />
+      </button>
+      <button class="icon-btn" title="Forward (Alt+Right)" aria-label="Forward" disabled={!tab.forward.length} onclick={() => tab.goForward()}>
+        <ArrowRight size={17} />
+      </button>
+      <button class="icon-btn" title="Up (Alt+Up)" aria-label="Up" disabled={tab.virtual || (!tab.search && !dirname(tab.path))} onclick={() => goUp(tab)}>
+        <ArrowUp size={17} />
+      </button>
+      <button class="icon-btn" title="Refresh (F5)" aria-label="Refresh" onclick={() => tab.load()}>
+        {#if tab.loading}<span class="spin"><LoaderCircle size={16} /></span>{:else}<RotateCw size={15} />{/if}
+      </button>
+    </div>
+  {:else}
+    <NavButton {tab} />
+  {/if}
 
   <AddressBar {tab} />
 

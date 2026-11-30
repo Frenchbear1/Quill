@@ -55,7 +55,7 @@ Every shortcut can be changed in **Settings → Keyboard shortcuts**: click + ne
 | Save (in the editor) | Ctrl+S |
 | New tab, close tab, reopen closed tab | Ctrl+T, Ctrl+W, Ctrl+Shift+T |
 | Switch tabs | Ctrl+Tab, Ctrl+1 to Ctrl+9 |
-| Back, forward, up | Alt+Left, Alt+Right, Alt+Up (or Backspace) |
+| Back, forward, up | Alt+Left, Alt+Right, Alt+Up (or Backspace); or tap the arrows button, or press it and slide onto one |
 | Edit the path | Ctrl+L |
 | Search | Ctrl+F |
 | Rename | F2 |

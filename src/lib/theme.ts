@@ -14,7 +14,10 @@ export function applyTheme() {
   const root = document.documentElement;
   const theme = resolvedTheme();
   root.dataset.theme = theme;
-  root.dataset.density = settings.density;
+  const sp = Math.max(0, Math.min(100, settings.spacing ?? 75)) / 100;
+  root.dataset.density = sp < 0.5 ? "compact" : "comfortable";
+  // Row height used across the app (sidebar, menus, lists): 22 px … 36 px.
+  root.style.setProperty("--row", `${Math.round(22 + 14 * sp)}px`);
   root.classList.toggle("mica", sys.mica);
 
   const accent = settings.accent === "system" ? sys.accent : settings.accent;

@@ -20,11 +20,12 @@
   let viewW = $state(800);
   let scrollTop = $state(0);
 
-  const pad = 8;
-  const HEAD = 36;
+  const sp = $derived(Math.max(0, Math.min(100, settings.spacing ?? 75)) / 75);
+  const pad = $derived(Math.round(2 + 6 * Math.min(1, sp)));
+  const HEAD = $derived(Math.round(28 + 8 * Math.min(1, sp)));
   const view = $derived(viewFor(tab.path));
   const groupBy = $derived(tab.search ? "none" : groupFor(tab.path));
-  const L = $derived(layoutFor(view, settings.density === "compact"));
+  const L = $derived(layoutFor(view, settings.spacing ?? 75));
   const details = $derived(view === "details");
   const cols = $derived(L.itemW ? Math.max(1, Math.floor((viewW - pad * 2) / L.itemW)) : 1);
   const items = $derived(tab.visible);
@@ -498,7 +499,7 @@
   />
 {/snippet}
 
-<div class="view v-{view}">
+<div class="view v-{view}" style:--pad="{pad}px" style:--tpad="{Math.round(1 + 5 * Math.min(1, sp))}px">
   {#if details}
     <div class="header" role="row">
       <button class="h name" onclick={() => setSort("name")}>
@@ -580,7 +581,7 @@
                 title={L.shape === "tile" ? entry.n : undefined}
               >
                 {#if L.shape === "tile"}
-                  <div class="tile-icon" style:height="{L.icon + 8}px">
+                  <div class="tile-icon" style:height="{L.icon + Math.round(8 * Math.min(1, sp))}px">
                     <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={tileIcon(entry)} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
                   </div>
                   {#if renaming}{@render renameBox(entry, "tile-rename")}{:else}<div class="tile-name">{label(entry)}</div>{/if}
@@ -753,16 +754,16 @@
   }
   .line {
     position: absolute;
-    left: 8px;
-    right: 8px;
+    left: var(--pad);
+    right: var(--pad);
     display: flex;
   }
 
   /* group headers */
   .ghead {
     position: absolute;
-    left: 8px;
-    right: 8px;
+    left: var(--pad);
+    right: var(--pad);
     display: flex;
     align-items: center;
     gap: 10px;
@@ -920,8 +921,8 @@
   .item.tile {
     flex-direction: column;
     justify-content: flex-start;
-    padding: 6px;
-    gap: 4px;
+    padding: var(--tpad);
+    gap: calc(var(--tpad) * 0.7);
   }
   .tile-icon {
     display: grid;

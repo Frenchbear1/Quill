@@ -116,9 +116,28 @@
     </div>
     <div class="row">
       <span>Spacing</span>
+      <div class="spacing">
+        <span class="end">Super slim</span>
+        <input
+          type="range"
+          min="0"
+          max="100"
+          step="1"
+          value={settings.spacing ?? 75}
+          aria-label="Spacing"
+          oninput={(e) => { settings.spacing = Number(e.currentTarget.value); applyTheme(); }}
+          onchange={() => saveSettings()}
+          ondblclick={() => { set("spacing", 75); applyTheme(); }}
+          title="Double-click for the default"
+        />
+        <span class="end">Roomy</span>
+      </div>
+    </div>
+    <div class="row">
+      <span>Back, forward, up, refresh</span>
       <div class="seg">
-        <button class:on={settings.density === "compact"} onclick={() => set("density", "compact")}>Compact</button>
-        <button class:on={settings.density === "comfortable"} onclick={() => set("density", "comfortable")}>Comfortable</button>
+        <button class:on={(settings.navStyle ?? "one") === "one"} onclick={() => set("navStyle", "one")}>One button</button>
+        <button class:on={settings.navStyle === "all"} onclick={() => set("navStyle", "all")}>Always show</button>
       </div>
     </div>
     <div class="row">
@@ -486,5 +505,18 @@
   .sw.on {
     outline: 2px solid var(--ink);
     outline-offset: 2px;
+  }
+  .spacing {
+    display: flex;
+    align-items: center;
+    gap: 8px;
+  }
+  .spacing input {
+    width: 170px;
+    accent-color: var(--ink);
+  }
+  .spacing .end {
+    font-size: var(--t-xs);
+    color: var(--text-3);
   }
 </style>
