@@ -20,7 +20,7 @@ use std::collections::HashMap;
 use std::path::PathBuf;
 use std::sync::atomic::{AtomicBool, AtomicU64};
 use std::sync::{Arc, Mutex};
-use tauri::Manager;
+use tauri::{Emitter, Manager};
 
 pub struct AppState {
     pub watchers: watcher::Watchers,
@@ -32,12 +32,38 @@ pub struct AppState {
     pub recents: recents::Recents,
     pub terms: term::Terms,
     pub index: Arc<index::Index>,
+    /// paths given when Quill started
+    pub launch: Mutex<Vec<String>>,
 }
 
 impl AppState {
     pub fn latest_gen(&self, view: u32) -> Arc<AtomicU64> {
         self.list_gens.lock().unwrap().entry(view).or_default().clone()
     }
+}
+
+/// Folders/files Quill was asked to open (from the command line, or when
+/// it's the default file manager). Special shell locations it can't show
+/// (Control Panel, Recycle Bin…) are handed to Explorer instead.
+pub fn take_paths(args: &[String]) -> Vec<String> {
+    let mut out = Vec::new();
+    for a in args.iter().skip(1) {
+        let a = a.trim().trim_matches('"');
+        if a.is_empty() || a.starts_with('-') {
+            continue;
+        }
+        if std::path::Path::new(a).exists() {
+            out.push(a.to_string());
+        } else if cfg!(windows) && (a.starts_with("::") || a.starts_with("shell:") || a.contains("::{")) {
+            let _ = std::process::Command::new("explorer.exe").arg(a).spawn();
+        }
+    }
+    out
+}
+
+#[derive(Clone, serde::Serialize)]
+struct OpenPaths {
+    paths: Vec<String>,
 }
 
 pub fn plugins_dir(app: &tauri::AppHandle) -> PathBuf {
@@ -71,7 +97,25 @@ fn set_low_memory(window: &tauri::WebviewWindow, low: bool) {
 pub fn run() {
     let pool = Arc::new(protocol::Pool::new(3));
 
+    let args: Vec<String> = std::env::args().collect();
+    let launch = take_paths(&args);
+    // Only asked to show a special folder (handed to Explorer): nothing else to do.
+    if launch.is_empty() && args.len() > 1 && args.iter().skip(1).any(|a| a.starts_with("::") || a.starts_with("shell:")) {
+        return;
+    }
+
     tauri::Builder::default()
+        // Must be first: a second launch (double-clicking a folder while Quill
+        // is open) opens a tab here instead of a second window.
+        .plugin(tauri_plugin_single_instance::init(|app, argv, _cwd| {
+            let paths = take_paths(&argv);
+            if let Some(w) = app.get_webview_window("main") {
+                let _ = w.unminimize();
+                let _ = w.show();
+                let _ = w.set_focus();
+            }
+            let _ = app.emit("open-paths", OpenPaths { paths });
+        }))
         .manage(AppState {
             watchers: watcher::Watchers::default(),
             ops: ops::Ops::default(),
@@ -82,6 +126,7 @@ pub fn run() {
             recents: recents::Recents::default(),
             terms: term::Terms::default(),
             index: Arc::new(index::Index::default()),
+            launch: Mutex::new(Vec::new()),
         })
         .register_asynchronous_uri_scheme_protocol("quill", move |ctx, request, responder| {
             let dir = plugins_dir(ctx.app_handle());
@@ -102,8 +147,11 @@ pub fn run() {
                 }
             }
         })
-        .setup(|app| {
+        .setup(move |app| {
             let state = app.state::<AppState>();
+            *state.launch.lock().unwrap() = launch.clone();
+            #[cfg(windows)]
+            win::default_app::heal();
             state.watchers.start_pump(app.handle().clone());
             // Learning data lives next to the settings, on this computer only.
             if let Ok(dir) = app.path().app_data_dir() {
@@ -204,6 +252,9 @@ pub fn run() {
             commands::index_rebuild,
             commands::content_search,
             commands::content_snippets,
+            commands::launch_paths,
+            commands::default_app_status,
+            commands::set_default_app,
             commands::quit,
             commands::show_window,
         ])

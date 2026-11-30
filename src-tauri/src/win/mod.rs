@@ -1,6 +1,7 @@
 //! Windows-only helpers and shell integration.
 
 pub mod clipboard;
+pub mod default_app;
 pub mod icons;
 pub mod links;
 pub mod menu;

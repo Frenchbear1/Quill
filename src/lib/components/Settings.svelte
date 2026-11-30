@@ -22,6 +22,19 @@
 
   loadShells();
 
+  let defaultApp = $state({ supported: false, enabled: false });
+  api.defaultAppStatus().then((d) => (defaultApp = d)).catch(() => {});
+  async function setDefault(on: boolean) {
+    try {
+      await api.setDefaultApp(on);
+      defaultApp.enabled = on;
+      toast(on ? "Folders will now open in Quill" : "Folders will open in File Explorer again", "success");
+    } catch (e) {
+      toast(String(e), "error");
+      defaultApp = await api.defaultAppStatus();
+    }
+  }
+
   function setTerm<K extends keyof TermSettings>(key: K, value: TermSettings[K]) {
     settings.term[key] = value;
     saveSettings();
@@ -117,6 +130,19 @@
     <label class="toggle"><span>Ask before moving items to the Recycle Bin</span><input type="checkbox" checked={settings.confirmDelete} onchange={(e) => set("confirmDelete", e.currentTarget.checked)} /></label>
     <label class="toggle"><span>Reopen my tabs when Quill starts</span><input type="checkbox" checked={settings.restoreTabs} onchange={(e) => set("restoreTabs", e.currentTarget.checked)} /></label>
   </section>
+
+  {#if defaultApp.supported}
+    <section>
+      <h3>Default file manager</h3>
+      <label class="toggle"><span>Open folders in Quill instead of File Explorer</span><input type="checkbox" checked={defaultApp.enabled} onchange={(e) => setDefault(e.currentTarget.checked)} /></label>
+      <p class="note muted">
+        Folders and drives you double-click, Win+E and the File Explorer button will open in Quill. Special places like
+        Control Panel and the Recycle Bin still open in Explorer, and Windows' own save and open boxes don't change.
+        Turn this off any time; uninstalling Quill turns it off too. If you use the portable version, turn it off before
+        moving or deleting Quill.
+      </p>
+    </section>
+  {/if}
 
   <section>
     <h3>Search inside files</h3>

@@ -44,13 +44,15 @@
       applyTheme();
       const [places] = await Promise.all([api.places().catch(() => []), refreshDrives()]);
       nav.places = places;
+      const launched = await api.launchPaths().catch(() => [] as string[]);
       const saved = settings.restoreTabs ? savedTabs() : null;
       if (saved) {
         for (const p of saved.paths) openTab(p, false);
         app.active = Math.min(saved.active, app.tabs.length - 1);
-      } else {
+      } else if (!launched.length) {
         openTab(HOME);
       }
+      for (const p of launched) await openLaunched(p);
       api.learningSettings(!settings.learn, settings.recentScope).catch(() => {});
       // Start (or resume) the search index in the background.
       api
@@ -65,6 +67,12 @@
       }, 16);
       loadPluginManifests();
     })();
+
+    // Quill is the default file manager and you opened another folder.
+    listen<{ paths: string[] }>("open-paths", async (e) => {
+      if (!e.payload.paths.length) openTab(HOME);
+      for (const p of e.payload.paths) await openLaunched(p);
+    }).then((un) => cleanups.push(un));
 
     listen<typeof ui.index>("index-status", (e) => {
       ui.index = e.payload;
@@ -118,6 +126,20 @@
 
     return () => cleanups.forEach((f) => f());
   });
+
+  /** Open a folder (new tab) or a file (its folder, with it selected). */
+  async function openLaunched(path: string) {
+    const info = await api.stat(path).catch(() => null);
+    if (!info?.exists) return;
+    if (info.isDir) {
+      openTab(info.path);
+      return;
+    }
+    const parent = info.path.replace(/[\\/][^\\/]*$/, "") || info.path;
+    const name = info.path.slice(parent.length + 1);
+    const t = openTab(parent);
+    setTimeout(() => t.select([name], name), 150);
+  }
 
   function isTyping(t: EventTarget | null) {
     const el = t as HTMLElement | null;

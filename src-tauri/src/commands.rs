@@ -891,3 +891,48 @@ pub async fn content_snippets(state: State<'_, AppState>, query: crate::index::Q
         .await
         .map_err(|e| e.to_string())?
 }
+
+// ---------- default file manager ----------
+
+#[tauri::command]
+pub fn launch_paths(state: State<AppState>) -> Vec<String> {
+    std::mem::take(&mut *state.launch.lock().unwrap())
+}
+
+#[derive(Serialize)]
+#[serde(rename_all = "camelCase")]
+pub struct DefaultStatus {
+    pub supported: bool,
+    pub enabled: bool,
+}
+
+#[tauri::command]
+pub fn default_app_status() -> DefaultStatus {
+    #[cfg(windows)]
+    {
+        let (enabled, _) = crate::win::default_app::status();
+        DefaultStatus { supported: true, enabled }
+    }
+    #[cfg(not(windows))]
+    {
+        DefaultStatus { supported: false, enabled: false }
+    }
+}
+
+#[tauri::command]
+pub fn set_default_app(enable: bool) -> R<()> {
+    #[cfg(windows)]
+    {
+        if enable {
+            crate::win::default_app::enable()
+        } else {
+            crate::win::default_app::disable();
+            Ok(())
+        }
+    }
+    #[cfg(not(windows))]
+    {
+        let _ = enable;
+        Err("Only available on Windows.".into())
+    }
+}

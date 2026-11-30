@@ -233,6 +233,9 @@ export const api = {
   indexRebuild: () => invoke<void>("index_rebuild"),
   contentSearch: (query: ContentQuery) =>
     invoke<{ entries: Entry[]; ms: number; terms: string[] }>("content_search", { query }),
+  launchPaths: () => invoke<string[]>("launch_paths"),
+  defaultAppStatus: () => invoke<{ supported: boolean; enabled: boolean }>("default_app_status"),
+  setDefaultApp: (enable: boolean) => invoke<void>("set_default_app", { enable }),
   contentSnippets: (query: ContentQuery, rids: number[]) =>
     invoke<[number, string][]>("content_snippets", { query, rids }),
 };
