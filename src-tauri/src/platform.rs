@@ -17,7 +17,7 @@ pub struct Drive {
 
 #[derive(Serialize, Clone)]
 pub struct Place {
-    pub id: &'static str,
+    pub id: String,
     pub name: String,
     pub path: String,
 }
@@ -55,10 +55,10 @@ pub fn drives() -> Vec<Drive> {
 
 pub fn places() -> Vec<Place> {
     let mut out = Vec::new();
-    let mut add = |id: &'static str, name: &str, p: Option<std::path::PathBuf>| {
+    let mut add = |id: &str, name: &str, p: Option<std::path::PathBuf>| {
         if let Some(p) = p {
             if p.is_dir() {
-                out.push(Place { id, name: name.into(), path: p.to_string_lossy().into_owned() });
+                out.push(Place { id: id.into(), name: name.into(), path: p.to_string_lossy().into_owned() });
             }
         }
     };
@@ -69,6 +69,12 @@ pub fn places() -> Vec<Place> {
     add("pictures", "Pictures", dirs::picture_dir());
     add("music", "Music", dirs::audio_dir());
     add("videos", "Videos", dirs::video_dir());
+    for (i, (name, p)) in crate::places_extra::onedrive_dirs().into_iter().enumerate() {
+        let id = if i == 0 { "onedrive".to_string() } else { format!("onedrive{}", i + 1) };
+        add(&id, &name, Some(p));
+    }
+    add("icloud", "iCloud Drive", crate::places_extra::icloud_drive());
+    add("icloudphotos", "iCloud Photos", crate::places_extra::icloud_photos());
     out
 }
 

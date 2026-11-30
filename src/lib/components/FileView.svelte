@@ -508,7 +508,7 @@
       {#if showModified}
         <button class="h" style:width="{widths.modified}px" onclick={() => setSort("modified")}>
           <span class="grip" role="separator" onpointerdown={(e) => resizeCol(e, "modified")}></span>
-          {tab.virtual ? (tab.path === "quill:recent" ? "Opened or added" : "Why") : "Date modified"} {#if !tab.virtual && sortIcon("modified")}{@const I = sortIcon("modified")}<I size={12} />{/if}
+          {tab.path === "quill:bin" ? "Date deleted" : tab.path === "quill:gallery" ? "Date modified" : tab.virtual ? (tab.path === "quill:recent" ? "Opened or added" : "Why") : "Date modified"} {#if !tab.virtual && sortIcon("modified")}{@const I = sortIcon("modified")}<I size={12} />{/if}
         </button>
       {/if}
       {#if showType}
@@ -582,18 +582,18 @@
               >
                 {#if L.shape === "tile"}
                   <div class="tile-icon" style:height="{L.icon + Math.round(8 * Math.min(1, sp))}px">
-                    <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={tileIcon(entry)} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                    <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={tileIcon(entry)} thumb={!(entry.a & ATTR.cloud) && tab.path !== "quill:bin"} link={!!(entry.a & ATTR.link)} />
                   </div>
                   {#if renaming}{@render renameBox(entry, "tile-rename")}{:else}<div class="tile-name">{label(entry)}</div>{/if}
                 {:else if L.shape === "tileWide"}
-                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud) && tab.path !== "quill:bin"} link={!!(entry.a & ATTR.link)} />
                   <div class="stack">
                     {#if renaming}{@render renameBox(entry)}{:else}<span class="t1">{label(entry)}</span>{/if}
                     <span class="t2">{typeName(entry)}</span>
                     <span class="t2 num">{entry.d ? date(entry.m) : fmtSize(entry.s)}</span>
                   </div>
                 {:else if view === "content"}
-                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud) && tab.path !== "quill:bin"} link={!!(entry.a & ATTR.link)} />
                   <div class="stack">
                     {#if renaming}{@render renameBox(entry)}{:else}<span class="t1">{label(entry)}{#if entry.a & ATTR.cloud}<span class="cloud" title="Online-only"><Cloud size={12} /></span>{/if}</span>{/if}
                     <span class="t2">{peeks.get(path) || entry.p || typeName(entry)}</span>
@@ -658,6 +658,14 @@
             <p class="big">Nothing matches “{tab.search.query}”</p>
             <p class="muted">Try fewer words, or a wildcard like <code>*.pdf</code>.</p>
           {/if}
+        {:else if tab.path === "quill:bin"}
+          <FolderOpen size={28} />
+          <p class="big">The Recycle Bin is empty</p>
+          <p class="muted">Things you delete land here, and you can put them back with a right-click.</p>
+        {:else if tab.path === "quill:gallery"}
+          <FolderOpen size={28} />
+          <p class="big">No photos or videos yet</p>
+          <p class="muted">Gallery shows everything in Pictures, OneDrive Pictures and iCloud Photos.</p>
         {:else if tab.path === "quill:recent"}
           <FolderOpen size={28} />
           <p class="big">Nothing recent yet</p>

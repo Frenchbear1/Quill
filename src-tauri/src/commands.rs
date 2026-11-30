@@ -893,6 +893,28 @@ pub async fn content_snippets(state: State<'_, AppState>, query: crate::index::Q
 }
 
 #[tauri::command]
+pub async fn gallery(limit: usize) -> R<Vec<Entry>> {
+    tauri::async_runtime::spawn_blocking(move || crate::places_extra::gallery(limit.clamp(1, 50_000)))
+        .await
+        .map_err(|e| e.to_string())
+}
+
+#[tauri::command]
+pub async fn bin_list() -> R<Vec<Entry>> {
+    tauri::async_runtime::spawn_blocking(crate::places_extra::bin_list).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bin_restore(keys: Vec<String>) -> R<usize> {
+    tauri::async_runtime::spawn_blocking(move || crate::places_extra::bin_restore(&keys)).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn bin_purge(keys: Option<Vec<String>>) -> R<usize> {
+    tauri::async_runtime::spawn_blocking(move || crate::places_extra::bin_purge(keys.as_deref())).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
 pub async fn index_peek(state: State<'_, AppState>, paths: Vec<String>) -> R<Vec<(String, String)>> {
     let index = state.index.clone();
     tauri::async_runtime::spawn_blocking(move || index.peek(&paths)).await.map_err(|e| e.to_string())?

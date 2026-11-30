@@ -1,6 +1,8 @@
 import { invoke, Channel, convertFileSrc } from "@tauri-apps/api/core";
 
 export type Entry = {
+  /** a unique key when names can repeat (Recycle Bin) */
+  k?: string;
   /** name */ n: string;
   /** is folder */ d: boolean;
   /** size */ s: number;
@@ -213,6 +215,10 @@ export const api = {
   recommended: (limit: number, exclude: string[] = []) =>
     invoke<Entry[]>("recommended", { limit, tz: -new Date().getTimezoneOffset(), exclude }),
   recent: (limit: number, includeWindows: boolean) => invoke<Entry[]>("recent", { limit, includeWindows }),
+  gallery: (limit: number) => invoke<Entry[]>("gallery", { limit }),
+  binList: () => invoke<Entry[]>("bin_list"),
+  binRestore: (keys: string[]) => invoke<number>("bin_restore", { keys }),
+  binPurge: (keys: string[] | null) => invoke<number>("bin_purge", { keys }),
   learningSettings: (paused: boolean, scope: string) => invoke<void>("learning_settings", { paused, scope }),
   forgetItem: (path: string) => invoke<void>("forget_item", { path }),
   clearHistory: () => invoke<void>("clear_history"),

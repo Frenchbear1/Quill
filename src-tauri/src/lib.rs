@@ -6,6 +6,7 @@ mod index;
 mod listing;
 mod model;
 mod newfile;
+mod places_extra;
 mod ops;
 mod platform;
 mod protocol;
@@ -254,6 +255,10 @@ pub fn run() {
             commands::content_search,
             commands::content_snippets,
             commands::index_peek,
+            commands::gallery,
+            commands::bin_list,
+            commands::bin_restore,
+            commands::bin_purge,
             commands::launch_paths,
             commands::default_app_status,
             commands::set_default_app,

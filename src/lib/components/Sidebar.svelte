@@ -2,14 +2,14 @@
   import {
     House, Monitor, Download, FileText, Image, Music, Video, HardDrive, Usb, Disc, Server, PinOff, ChevronRight,
     Columns2, Info, SquareTerminal, ClipboardCopy, Clock, Sparkles, UserRound, Pencil, EyeOff, FolderPlus, Eye,
-    RotateCcw, ArrowUp, ArrowDown, Trash2, ExternalLink, Palette,
+    RotateCcw, ArrowUp, ArrowDown, Trash2, ExternalLink, Palette, Cloud, Images,
   } from "@lucide/svelte";
   import { basename, size } from "../fmt";
   import {
-    activeTab, FORYOU, HOME, nav, openTab, promptDialog, RECENT, refreshDrives, saveSettings, settings, toast, ui,
+    activeTab, BIN, FORYOU, GALLERY, HOME, nav, openTab, promptDialog, RECENT, refreshDrives, saveSettings, settings, toast, ui,
     type MenuItem,
   } from "../store.svelte";
-  import { showMenu } from "../actions";
+  import { binPurge, showMenu } from "../actions";
   import { api } from "../api";
   import {
     addSection, deleteSection, moveItem, moveSection, pin, pinTargets, removeItem, renameItem, renameSection, resetSide,
@@ -25,11 +25,18 @@
     pictures: Image,
     music: Music,
     videos: Video,
+    onedrive: Cloud,
+    onedrive2: Cloud,
+    onedrive3: Cloud,
+    icloud: Cloud,
+    icloudphotos: Images,
   };
   const pageInfo: Record<string, { label: string; Icon: any }> = {
     [HOME]: { label: "Home", Icon: House },
     [RECENT]: { label: "Recent", Icon: Clock },
     [FORYOU]: { label: "Recommended", Icon: Sparkles },
+    [GALLERY]: { label: "Gallery", Icon: Images },
+    [BIN]: { label: "Recycle Bin", Icon: Trash2 },
   };
   const driveIcons: Record<string, any> = { removable: Usb, optical: Disc, network: Server };
 
@@ -109,6 +116,18 @@
     } else {
       items.push({ label: "Open", icon: ExternalLink, run: () => api.open(r.path).catch((x) => toast(String(x), "error")) });
       items.push({ label: "Show in folder", icon: FolderPlus, run: () => activeTab().navigate(r.path.replace(/[\\/][^\\/]+$/, "")).then(() => activeTab().select([basename(r.path)], basename(r.path))) });
+    }
+    if (r.path === BIN) {
+      items.push({
+        label: "Empty Recycle Bin",
+        icon: Trash2,
+        danger: true,
+        run: async () => {
+          const t = activeTab();
+          if (t.path !== BIN) await t.navigate(BIN);
+          binPurge(activeTab(), null);
+        },
+      });
     }
     if (!r.virtual) items.push({ label: "Copy path", icon: ClipboardCopy, run: () => navigator.clipboard.writeText(r.path) });
     items.push("-");

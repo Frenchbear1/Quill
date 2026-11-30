@@ -165,12 +165,17 @@ export const folderViews: Record<string, FolderView> = $state(loadFolderViews())
 const fkey = (path: string) => path.toLowerCase().replace(/[\\/]+$/, "");
 
 export function viewFor(path: string): ViewMode {
-  return folderViews[fkey(path)]?.view ?? settings.view;
+  const v = folderViews[fkey(path)]?.view;
+  if (v) return v;
+  if (path === GALLERY) return "medium";
+  if (path === BIN) return "details";
+  return settings.view;
 }
 
 export function groupFor(path: string): GroupBy {
   const g = folderViews[fkey(path)]?.group;
   if (g) return g;
+  if (path === GALLERY || path === BIN) return "modified";
   // Like Explorer, Downloads starts out grouped by date.
   const dl = nav.places.find((p) => p.id === "downloads")?.path;
   if (dl && fkey(dl) === fkey(path)) return "modified";
@@ -251,7 +256,11 @@ function samePrefix(path: string, root: string) {
 export const HOME = "quill:home";
 export const RECENT = "quill:recent";
 export const FORYOU = "quill:foryou";
-const virtualTitles: Record<string, string> = { [HOME]: "Home", [RECENT]: "Recent", [FORYOU]: "Recommended" };
+export const GALLERY = "quill:gallery";
+export const BIN = "quill:bin";
+const virtualTitles: Record<string, string> = {
+  [HOME]: "Home", [RECENT]: "Recent", [FORYOU]: "Recommended", [GALLERY]: "Gallery", [BIN]: "Recycle Bin",
+};
 export const isVirtual = (path: string) => path.startsWith("quill:");
 
 export function entryPath(tab: Tab, e: Entry): string {
@@ -259,6 +268,7 @@ export function entryPath(tab: Tab, e: Entry): string {
 }
 
 export function entryKey(e: Entry): string {
+  if (e.k) return e.k;
   return e.p ? join(e.p, e.n) : e.n;
 }
 
@@ -331,7 +341,13 @@ export class Tab {
       if (!quiet) this.loading = true;
       try {
         const list =
-          this.path === RECENT ? await api.recent(300, settings.recentFromWindows) : await api.recommended(120);
+          this.path === RECENT
+            ? await api.recent(300, settings.recentFromWindows)
+            : this.path === GALLERY
+              ? await api.gallery(20000)
+              : this.path === BIN
+                ? (await api.binList()).map((e) => ({ ...e, k: e.r }))
+                : await api.recommended(120);
         if (gen !== this.gen) return;
         this.entries = list;
         this.total = list.length;

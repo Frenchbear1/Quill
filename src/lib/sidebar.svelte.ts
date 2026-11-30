@@ -1,19 +1,23 @@
 // The left bar, arranged your way: sections you can rename, fold, reorder,
 // hide or create, and anything (folders or files) pinned into any of them.
 
-import { FORYOU, HOME, RECENT, saveSettings, settings } from "./store.svelte";
+import { BIN, FORYOU, GALLERY, HOME, RECENT, saveSettings, settings } from "./store.svelte";
 
 /** "page:<virtual path>", "place:<id>", "path:<full path>" */
 export type SideItem = { ref: string; label?: string; dir?: boolean };
 export type SideSection = { id: string; title: string; collapsed?: boolean; drives?: boolean; items: SideItem[] };
 
-const PAGES = [HOME, RECENT, FORYOU];
-const PLACES = ["home", "desktop", "downloads", "documents", "pictures", "music", "videos"];
+const PAGES = [HOME, RECENT, FORYOU, GALLERY];
+const PLACES = [
+  "home", "desktop", "downloads", "documents", "pictures", "music", "videos",
+  "onedrive", "onedrive2", "onedrive3", "icloud", "icloudphotos",
+];
+const DEFAULT_REFS = [...PAGES.map((p) => `page:${p}`), ...PLACES.map((p) => `place:${p}`), `page:${BIN}`];
 
 function defaults(): SideSection[] {
   return [
     { id: "pages", title: "", items: PAGES.map((p) => ({ ref: `page:${p}` })) },
-    { id: "places", title: "", items: PLACES.map((p) => ({ ref: `place:${p}` })) },
+    { id: "places", title: "", items: [...PLACES.map((p) => ({ ref: `place:${p}` })), { ref: `page:${BIN}` }] },
     {
       id: "pinned",
       title: "Pinned",
@@ -23,16 +27,31 @@ function defaults(): SideSection[] {
   ];
 }
 
-type Saved = { sections: SideSection[]; hidden: string[] };
+type Saved = { sections: SideSection[]; hidden: string[]; known?: string[] };
 
 function load(): Saved {
   try {
     const s = JSON.parse(localStorage.getItem("quill.sidebar") ?? "null");
-    if (s?.sections?.length) return { sections: s.sections, hidden: s.hidden ?? [] };
+    if (s?.sections?.length) return upgrade({ sections: s.sections, hidden: s.hidden ?? [], known: s.known ?? [] });
   } catch {
     /* ignore */
   }
-  return { sections: defaults(), hidden: [] };
+  return { sections: defaults(), hidden: [], known: DEFAULT_REFS };
+}
+
+/** Entries added in a newer Quill (Gallery, OneDrive, Recycle Bin…) appear in
+ *  your own arrangement once, unless you've hidden them. */
+function upgrade(s: Saved): Saved {
+  const known = new Set(s.known ?? []);
+  const present = new Set(s.sections.flatMap((x) => x.items.map((i) => i.ref)));
+  for (const ref of DEFAULT_REFS) {
+    if (known.has(ref) || present.has(ref) || s.hidden.includes(ref)) continue;
+    const home = ref.startsWith("page:") && ref !== `page:${BIN}` ? "pages" : "places";
+    const sec = s.sections.find((x) => x.id === home) ?? s.sections.find((x) => !x.drives);
+    if (sec) sec.items.push({ ref });
+  }
+  s.known = DEFAULT_REFS;
+  return s;
 }
 
 export const side: Saved = $state(load());

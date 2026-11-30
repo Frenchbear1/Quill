@@ -1,6 +1,6 @@
 <script lang="ts">
   import { getCurrentWindow } from "@tauri-apps/api/window";
-  import { Plus, X, Minus, Square, Copy, Search, House, Clock, Sparkles } from "@lucide/svelte";
+  import { Plus, X, Minus, Square, Copy, Search, House, Clock, Sparkles, Images, Trash2 } from "@lucide/svelte";
   import { app, closeTab, HOME, openTab, persistTabs, sys, ui } from "../store.svelte";
   import FileIcon from "./FileIcon.svelte";
   import { onMount } from "svelte";
@@ -87,7 +87,7 @@
           {#if tab.search}
             <Search size={14} />
           {:else if tab.virtual}
-            {@const VIcon = tab.path === "quill:recent" ? Clock : tab.path === "quill:foryou" ? Sparkles : House}
+            {@const VIcon = tab.path === "quill:recent" ? Clock : tab.path === "quill:foryou" ? Sparkles : tab.path === "quill:gallery" ? Images : tab.path === "quill:bin" ? Trash2 : House}
             <VIcon size={14} />
           {:else}
             <FileIcon name={tab.title} dir size={16} />

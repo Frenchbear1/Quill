@@ -1,14 +1,14 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, FileText, NotebookPen, FileType, Sheet, Presentation,
+  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, RotateCcw, FileText, NotebookPen, FileType, Sheet, Presentation,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
 import { executableExts, previewKind } from "./filetypes";
 import { basename, count, dirname, driveOf, join } from "./fmt";
 import {
   activeTab, app, closeEditor, conflictDialog, confirmDialog, editor, entryKey, entryPath, FORYOU, jobs, nav,
-  groupFor, openEditor, openTab, promptDialog, pushUndo, RECENT, refreshAll, rememberView, saveSettings, settings, toast, ui, undo,
+  BIN, groupFor, openEditor, openTab, promptDialog, pushUndo, RECENT, refreshAll, rememberView, saveSettings, settings, toast, ui, undo,
   viewFor, type MenuItem, type Tab,
 } from "./store.svelte";
 import { pluginMenuItems } from "./plugins.svelte";
@@ -20,6 +20,10 @@ import { addSection, isPinned, pin, pinTargets, togglePinned, unpin } from "./si
 // ---------------------------------------------------------------- opening
 
 export async function openEntry(tab: Tab, e: Entry, inNewTab = false) {
+  if (tab.path === BIN) {
+    toast("Restore it first to open it (right-click → Restore).");
+    return;
+  }
   const path = entryPath(tab, e);
   if (e.d) {
     if (inNewTab) openTab(path, false);
@@ -173,7 +177,44 @@ export async function transfer(sources: string[], dest: string, mode: "copy" | "
 
 // ---------------------------------------------------------------- delete
 
+/** Recycle Bin: put items back where they came from. */
+export async function binRestore(tab: Tab, entries: Entry[]) {
+  const keys = entries.map((e) => e.r).filter(Boolean) as string[];
+  if (!keys.length) return;
+  try {
+    const n = await api.binRestore(keys);
+    toast(n === 1 ? `Restored ${entries[0].n}` : `Restored ${n} items`);
+  } catch (err) {
+    toast(String(err), "error");
+  }
+  tab.load(true);
+}
+
+/** Recycle Bin: delete for good (all of it when entries is null). */
+export async function binPurge(tab: Tab, entries: Entry[] | null) {
+  const what = entries === null ? "Everything in the Recycle Bin" : entries.length === 1 ? `"${entries[0].n}"` : count(entries.length, "item");
+  const ok = await confirmDialog(
+    entries === null ? "Empty the Recycle Bin?" : "Delete permanently?",
+    `${what} will be deleted for good. This can't be undone.`,
+    entries === null ? "Empty Recycle Bin" : "Delete permanently",
+    true,
+  );
+  if (!ok) return;
+  try {
+    const n = await api.binPurge(entries === null ? null : (entries.map((e) => e.r).filter(Boolean) as string[]));
+    toast(n === 1 ? "Deleted 1 item for good" : `Deleted ${n} items for good`);
+  } catch (err) {
+    toast(String(err), "error");
+  }
+  tab.load(true);
+}
+
 export async function deleteSelection(tab: Tab, permanent = false) {
+  if (tab.path === BIN) {
+    const sel = tab.selectedEntries();
+    if (sel.length) binPurge(tab, sel);
+    return;
+  }
   const paths = tab.selectedPaths();
   if (!paths.length) return;
   const what = paths.length === 1 ? `"${basename(paths[0])}"` : count(paths.length, "item");
@@ -467,6 +508,15 @@ function sortItems(): MenuItem[] {
 
 /** Menu for selected items. */
 export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
+  if (tab.path === BIN) {
+    const chosen = tab.selectedEntries();
+    return [
+      { label: "Restore", icon: RotateCcw, run: () => binRestore(tab, chosen) },
+      { label: "Delete permanently", icon: Trash2, danger: true, shortcut: "Delete", run: () => binPurge(tab, chosen) },
+      "-",
+      { label: "Show where it was", icon: FolderOpen, disabled: !e.p, run: () => openTab(e.p!) },
+    ];
+  }
   const sel = tab.selectedEntries();
   const paths = tab.selectedPaths();
   const single = sel.length === 1;
@@ -529,6 +579,14 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
 
 /** Menu for empty space in the folder. */
 export function backgroundMenu(tab: Tab): MenuItem[] {
+  if (tab.path === BIN) {
+    return [
+      { label: "Restore everything", icon: RotateCcw, disabled: !tab.entries.length, run: () => binRestore(tab, tab.entries) },
+      { label: "Empty Recycle Bin", icon: Trash2, danger: true, disabled: !tab.entries.length, run: () => binPurge(tab, null) },
+      "-",
+      { label: "Refresh", icon: RefreshCw, shortcut: "F5", run: () => tab.load() },
+    ];
+  }
   if (tab.virtual) {
     return [
       { label: "Refresh", icon: RefreshCw, shortcut: "F5", run: () => tab.load() },
