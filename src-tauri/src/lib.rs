@@ -203,6 +203,7 @@ pub fn run() {
             commands::index_status,
             commands::index_rebuild,
             commands::content_search,
+            commands::content_snippets,
             commands::quit,
             commands::show_window,
         ])

@@ -91,19 +91,59 @@ unsafe fn icon_png(icon: HICON) -> Option<Vec<u8>> {
     encode_png(w, h, &rgba)
 }
 
-/// Icon from an icon resource location (used for "Open with" app icons).
-pub fn icon_from_location(file: &str, index: i32, size: u32) -> Option<Vec<u8>> {
-    super::com_init();
+fn expand_env(s: &str) -> String {
+    if !s.contains('%') {
+        return s.to_string();
+    }
+    use windows::Win32::System::Environment::ExpandEnvironmentStringsW;
+    let w = wide(s);
+    let mut buf = vec![0u16; 1024];
+    let n = unsafe { ExpandEnvironmentStringsW(PCWSTR(w.as_ptr()), Some(&mut buf)) } as usize;
+    if n == 0 || n > buf.len() {
+        return s.to_string();
+    }
+    String::from_utf16_lossy(&buf[..n.saturating_sub(1)])
+}
+
+fn extract_icon(file: &str, index: i32, size: u32) -> Option<Vec<u8>> {
     let w = wide(file);
     unsafe {
         let mut large = HICON::default();
         let hr = SHDefExtractIconW(PCWSTR(w.as_ptr()), index, 0, Some(&mut large), None, size & 0xFFFF);
-        if hr.is_err() || large.is_invalid() {
-            // Some handlers point at a packaged app; fall back to the file itself.
-            return shell_image(file, size as i32, true);
+        if hr.is_err() || hr.0 == 1 || large.is_invalid() {
+            return None;
         }
         let png = icon_png(large);
         let _ = DestroyIcon(large);
         png
     }
+}
+
+/// Icon for an "Open with" app. Tries, in order: the icon location Windows
+/// reports (with %variables% expanded), the app's program file, and the
+/// packaged (Store) app's own icon.
+pub fn app_icon(location: &str, index: i32, exe: &str, size: u32) -> Option<Vec<u8>> {
+    super::com_init();
+    let loc = expand_env(location.trim().trim_matches('"'));
+    if !loc.is_empty() && !loc.starts_with('@') {
+        if let Some(p) = extract_icon(&loc, index, size) {
+            return Some(p);
+        }
+        if let Some(p) = shell_image(&loc, size as i32, true) {
+            return Some(p);
+        }
+    }
+    let exe = expand_env(exe.trim().trim_matches('"'));
+    if !exe.is_empty() {
+        if std::path::Path::new(&exe).is_file() {
+            if let Some(p) = shell_image(&exe, size as i32, true) {
+                return Some(p);
+            }
+        }
+        // Packaged apps: "Publisher.App_hash!App" lives under shell:AppsFolder.
+        if let Some(p) = shell_image(&format!("shell:AppsFolder\\{exe}"), size as i32, true) {
+            return Some(p);
+        }
+    }
+    None
 }

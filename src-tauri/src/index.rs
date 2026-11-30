@@ -113,6 +113,8 @@ fn open_writer(path: &Path) -> rusqlite::Result<Connection> {
             name, heading, caption, body, tokenize='unicode61 remove_diacritics 2', prefix='2 3');
          PRAGMA user_version={SCHEMA};"
     ))?;
+    // Name matches count most, then headings, captions, body.
+    c.execute("INSERT INTO fts(fts, rank) VALUES('rank', 'bm25(8.0, 4.0, 2.0, 1.0)')", [])?;
     Ok(c)
 }
 
@@ -298,86 +300,123 @@ impl Index {
         r
     }
 
+    /// Open the read connection and touch the index so the first search is quick.
+    pub fn warm(self: &Arc<Self>) {
+        let me = self.clone();
+        std::thread::spawn(move || {
+            std::thread::sleep(Duration::from_millis(800));
+            let _ = me.with_reader(|c| {
+                let _: i64 = c.query_row("SELECT count(*) FROM parts", [], |r| r.get(0)).map_err(|e| e.to_string())?;
+                Ok(())
+            });
+        });
+    }
+
+    /// Snippets for results that came back without one.
+    pub fn snippets(&self, q: &Query, rids: &[i64]) -> Result<Vec<(i64, String)>, String> {
+        let plan = build_match(q)?;
+        self.with_reader(|c| {
+            let mut st = c
+                .prepare_cached("SELECT snippet(fts, 3, char(1), char(2), '…', 18), snippet(fts, -1, char(1), char(2), '…', 18) FROM fts WHERE fts MATCH ?1 AND rowid = ?2")
+                .map_err(|e| e.to_string())?;
+            Ok(rids
+                .iter()
+                .filter_map(|&rid| {
+                    st.query_row(params![plan.fts, rid], |r| Ok((r.get::<_, String>(0)?, r.get::<_, String>(1)?)))
+                        .ok()
+                        .map(|(body, best)| (rid, if body.contains('\u{1}') { body } else { best }))
+                })
+                .collect())
+        })
+    }
+
     pub fn search(&self, q: &Query) -> Result<SearchResult, String> {
         let t0 = Instant::now();
         let plan = build_match(q)?;
         let scope = q.scope.trim().trim_end_matches(['\\', '/']);
-        let sep = std::path::MAIN_SEPARATOR;
-        let (lo, hi) = if scope.is_empty() {
-            (String::new(), String::new())
-        } else {
-            let lo = format!("{}{sep}", lower(scope));
-            let mut hi = lo.clone();
-            hi.pop();
-            hi.push((sep as u8 + 1) as char);
-            (lo, hi)
-        };
-        let limit_rows = 4000;
-        let rows = self.with_reader(|c| {
-            let sql = format!(
-                "SELECT p.doc, p.page, d.path, d.ext,
-                        snippet(fts, 3, char(1), char(2), '…', 18),
-                        snippet(fts, -1, char(1), char(2), '…', 18), p.id
-                 FROM fts JOIN parts p ON p.id = fts.rowid JOIN docs d ON d.id = p.doc
-                 WHERE fts MATCH ?1 {}
-                 ORDER BY bm25(fts, 8.0, 4.0, 2.0, 1.0) LIMIT {limit_rows}",
-                if scope.is_empty() { "" } else { "AND d.lpath >= ?2 AND d.lpath < ?3" }
-            );
-            let mut st = c.prepare_cached(&sql).map_err(|e| e.to_string())?;
-            // Prefer a snippet from the body text; fall back to the best column.
-            let map = |r: &rusqlite::Row| -> rusqlite::Result<(i64, u32, String, String, String, i64)> {
-                let body: String = r.get(4)?;
-                let best: String = r.get(5)?;
-                let snip = if body.contains('\u{1}') { body } else { best };
-                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, snip, r.get(6)?))
-            };
-            let it = if scope.is_empty() {
-                st.query_map(params![plan.fts], map)
-            } else {
-                st.query_map(params![plan.fts, lo, hi], map)
-            }
-            .map_err(|e| friendly_fts_error(&e.to_string()))?;
-            let mut v = Vec::new();
-            for r in it {
-                v.push(r.map_err(|e| friendly_fts_error(&e.to_string()))?);
-            }
-            // Match case: check the exact casing on the candidate parts.
-            if q.match_case && !plan.literals.is_empty() {
-                let mut chk = c
-                    .prepare_cached("SELECT name || ' ' || heading || ' ' || caption || ' ' || body FROM fts WHERE rowid = ?1")
-                    .map_err(|e| e.to_string())?;
-                v.retain(|row| {
-                    let text: String = chk.query_row([row.5], |r| r.get(0)).unwrap_or_default();
-                    match q.mode.as_str() {
-                        "any" => plan.literals.iter().any(|l| text.contains(l.as_str())),
-                        _ => plan.literals.iter().all(|l| text.contains(l.as_str())),
-                    }
-                });
-            }
-            Ok(v)
-        })?;
+        let scope_l = if scope.is_empty() { String::new() } else { format!("{}{}", lower(scope), std::path::MAIN_SEPARATOR) };
+        let limit = q.limit.clamp(1, 1000);
+        self.with_reader(|c| {
+            // 1. Rank only. FTS5 sorts by its built-in rank very quickly, and
+            //    nothing expensive (snippets, joins) runs for rows we won't show.
+            let fetch = if scope.is_empty() { 1500 } else { 4000 };
+            let mut st = c
+                .prepare_cached(&format!("SELECT rowid FROM fts WHERE fts MATCH ?1 ORDER BY rank LIMIT {fetch}"))
+                .map_err(|e| e.to_string())?;
+            let rowids: Vec<i64> = st
+                .query_map(params![plan.fts], |r| r.get(0))
+                .map_err(|e| friendly_fts_error(&e.to_string()))?
+                .collect::<Result<_, _>>()
+                .map_err(|e| friendly_fts_error(&e.to_string()))?;
 
-        // One result per file, best part first.
-        let mut order: Vec<i64> = Vec::new();
-        let mut by_doc: HashMap<i64, Hit> = HashMap::new();
-        for (doc, page, path, ext, snippet, _) in rows {
-            if !plan.types.is_empty() && !plan.types.contains(&ext) {
-                continue;
+            // 2. Which file and page each match belongs to (primary-key lookups).
+            let mut part = c
+                .prepare_cached(
+                    "SELECT p.doc, p.page, d.path, d.lpath, d.ext, d.mtime, d.size FROM parts p JOIN docs d ON d.id = p.doc WHERE p.id = ?1",
+                )
+                .map_err(|e| e.to_string())?;
+            let mut order: Vec<i64> = Vec::new();
+            let mut by_doc: HashMap<i64, (Hit, i64)> = HashMap::new();
+            for rid in rowids {
+                let Ok((doc, page, path, lpath, ext, mtime, size)) = part.query_row([rid], |r| {
+                    Ok((r.get::<_, i64>(0)?, r.get::<_, u32>(1)?, r.get::<_, String>(2)?, r.get::<_, String>(3)?, r.get::<_, String>(4)?, r.get::<_, i64>(5)?, r.get::<_, i64>(6)?))
+                }) else {
+                    continue;
+                };
+                if !scope_l.is_empty() && !lpath.starts_with(&scope_l) {
+                    continue;
+                }
+                if !plan.types.is_empty() && !plan.types.contains(&ext) {
+                    continue;
+                }
+                let e = by_doc.entry(doc).or_insert_with(|| {
+                    order.push(doc);
+                    (Hit { path, page, snippet: String::new(), hits: 0, pages: Vec::new(), mtime, size: size as u64, rid }, rid)
+                });
+                e.0.hits += 1;
+                if page > 0 && e.0.pages.len() < 200 {
+                    e.0.pages.push(page);
+                }
             }
-            let h = by_doc.entry(doc).or_insert_with(|| {
-                order.push(doc);
-                Hit { path, page, snippet, hits: 0, pages: Vec::new() }
-            });
-            h.hits += 1;
-            if page > 0 && h.pages.len() < 200 {
-                h.pages.push(page);
+
+            // 3. Snippets (and the match-case check) only for the files we return.
+            let mut snip = c
+                .prepare_cached("SELECT snippet(fts, 3, char(1), char(2), '…', 18), snippet(fts, -1, char(1), char(2), '…', 18), name || ' ' || heading || ' ' || caption || ' ' || body FROM fts WHERE fts MATCH ?1 AND rowid = ?2")
+                .map_err(|e| e.to_string())?;
+            let mut hits = Vec::with_capacity(limit);
+            for doc in order {
+                if hits.len() >= limit {
+                    break;
+                }
+                let Some((mut h, rid)) = by_doc.remove(&doc) else { continue };
+                // Snippets are the slow part: do the first screenful now.
+                if !q.match_case && hits.len() >= q.snippets {
+                    h.pages.sort_unstable();
+                    hits.push(h);
+                    continue;
+                }
+                let row: Option<(String, String, Option<String>)> = snip
+                    .query_row(params![plan.fts, rid], |r| {
+                        Ok((r.get(0)?, r.get(1)?, if q.match_case { Some(r.get(2)?) } else { None }))
+                    })
+                    .ok();
+                if let Some((body, best, text)) = row {
+                    if let Some(text) = text {
+                        let ok = match q.mode.as_str() {
+                            "any" => plan.literals.iter().any(|l| text.contains(l.as_str())),
+                            _ => plan.literals.iter().all(|l| text.contains(l.as_str())),
+                        };
+                        if !ok {
+                            continue;
+                        }
+                    }
+                    h.snippet = if body.contains('\u{1}') { body } else { best };
+                }
+                h.pages.sort_unstable();
+                hits.push(h);
             }
-        }
-        let mut hits: Vec<Hit> = order.into_iter().filter_map(|d| by_doc.remove(&d)).take(q.limit.clamp(1, 1000)).collect();
-        for h in &mut hits {
-            h.pages.sort_unstable();
-        }
-        Ok(SearchResult { hits, ms: t0.elapsed().as_millis() as u64, terms: plan.highlight })
+            Ok(SearchResult { hits, ms: t0.elapsed().as_millis() as u64, terms: plan.highlight.clone() })
+        })
     }
 }
 
@@ -640,6 +679,15 @@ pub struct Query {
     pub scope: String,
     #[serde(default = "hundreds")]
     pub limit: usize,
+    /// typing live: treat the last word as the start of a word
+    #[serde(default)]
+    pub live: bool,
+    /// how many results get a snippet right away (the rest are fetched after)
+    #[serde(default = "forty")]
+    pub snippets: usize,
+}
+fn forty() -> usize {
+    40
 }
 fn all() -> String {
     "all".into()
@@ -661,6 +709,10 @@ pub struct Hit {
     pub snippet: String,
     pub hits: u32,
     pub pages: Vec<u32>,
+    pub mtime: i64,
+    pub size: u64,
+    /// the best-matching part, to fetch its snippet later
+    pub rid: i64,
 }
 
 #[derive(Serialize)]
@@ -683,6 +735,7 @@ pub struct Plan {
 struct Term {
     text: String,
     neg: bool,
+    quoted: bool,
 }
 
 fn normalize(q: &str) -> String {
@@ -712,7 +765,7 @@ fn split_terms(q: &str) -> Vec<Term> {
             }
             let t: String = chars[start..j].iter().collect();
             if !t.trim().is_empty() {
-                out.push(Term { text: t.trim().to_string(), neg });
+                out.push(Term { text: t.trim().to_string(), neg, quoted: true });
             }
             i = j + 1;
         } else {
@@ -722,7 +775,7 @@ fn split_terms(q: &str) -> Vec<Term> {
             }
             let t: String = chars[start..i].iter().collect();
             if !t.replace('*', "").is_empty() {
-                out.push(Term { text: t, neg });
+                out.push(Term { text: t, neg, quoted: false });
             }
         }
     }
@@ -790,7 +843,15 @@ pub fn build_match(q: &Query) -> Result<Plan, String> {
         }
         "boolean" => boolean(text, &mut literals, &mut highlight)?,
         mode => {
-            let terms = split_terms(text);
+            let mut terms = split_terms(text);
+            // While typing, the last word is probably unfinished: match its start.
+            if q.live && !text.ends_with(' ') {
+                if let Some(last) = terms.last_mut() {
+                    if !last.quoted && !last.neg && !last.text.ends_with('*') && last.text.chars().count() >= 2 {
+                        last.text.push('*');
+                    }
+                }
+            }
             let pos: Vec<String> = terms.iter().filter(|t| !t.neg).filter_map(|t| fts_term(&t.text)).collect();
             let neg: Vec<String> = terms.iter().filter(|t| t.neg).filter_map(|t| fts_term(&t.text)).collect();
             for t in terms.iter().filter(|t| !t.neg) {
@@ -944,7 +1005,7 @@ mod tests {
     use super::*;
 
     fn q(text: &str, mode: &str) -> Query {
-        Query { text: text.into(), mode: mode.into(), near: 8, where_: "any".into(), match_case: false, scope: String::new(), limit: 50 }
+        Query { text: text.into(), mode: mode.into(), near: 8, where_: "any".into(), match_case: false, scope: String::new(), limit: 50, live: false, snippets: 40 }
     }
 
     #[test]
@@ -995,6 +1056,9 @@ mod tests {
         assert_eq!(idx.search(&heads).unwrap().hits.len(), 0, "aileron is body text");
         assert_eq!(idx.search(&q("fuel gallons", "near")).unwrap().hits.len(), 1);
         assert_eq!(idx.search(&q("gall*", "all")).unwrap().hits.len(), 1);
+        let mut live = q("upwind ailer", "all");
+        live.live = true;
+        assert_eq!(idx.search(&live).unwrap().hits.len(), 1, "unfinished last word matches as you type");
         let mut scoped = q("fuel", "all");
         scoped.scope = docs.join("sub").to_string_lossy().into_owned();
         assert_eq!(idx.search(&scoped).unwrap().hits.len(), 1);
@@ -1012,5 +1076,49 @@ mod tests {
         apply_changes(&shared, &conn, &[docs.clone()], vec![docs.join("sub").join("fuel.txt"), docs.join("notes.md")]);
         assert_eq!(idx.search(&q("balance", "all")).unwrap().hits.len(), 1);
         assert_eq!(idx.search(&q("crosswind", "all")).unwrap().hits.len(), 0);
+    }
+}
+
+#[cfg(test)]
+mod bench {
+    use super::*;
+
+    /// cargo test --release --lib bench -- --ignored --nocapture
+    #[test]
+    #[ignore]
+    fn search_speed() {
+        let dir = std::env::temp_dir().join("quill-bench-index");
+        let docs = dir.join("docs");
+        let db = dir.join("index.db");
+        if !db.exists() {
+            std::fs::create_dir_all(&docs).unwrap();
+            let words = ["aircraft", "fuel", "landing", "crosswind", "weather", "airspace", "checklist", "engine", "pilot", "runway", "altitude", "heading", "approach", "stall", "flaps", "radio", "tower", "taxi", "magneto", "carburetor"];
+            let mut seed = 7u64;
+            for i in 0..3000 {
+                let mut text = String::new();
+                for _ in 0..600 {
+                    seed = seed.wrapping_mul(6364136223846793005).wrapping_add(1442695040888963407);
+                    text.push_str(words[(seed >> 33) as usize % words.len()]);
+                    text.push(' ');
+                }
+                std::fs::write(docs.join(format!("doc {i}.txt")), text).unwrap();
+            }
+            let conn = open_writer(&db).unwrap();
+            let shared = Arc::new(Shared::default());
+            shared.config.lock().unwrap().enabled = true;
+            let t = Instant::now();
+            full_scan(&shared, &conn, &[docs.clone()]);
+            eprintln!("indexed 3000 docs in {:?}", t.elapsed());
+        }
+        let idx = Index::default();
+        *idx.db_path.lock().unwrap() = Some(db);
+        for (text, mode) in [("fuel", "all"), ("fuel landing", "all"), ("crosswind runway", "near"), ("(stall OR flaps) NOT radio", "boolean"), ("magn", "all")] {
+            let mut q = Query { text: text.into(), mode: mode.into(), near: 8, where_: "any".into(), match_case: false, scope: String::new(), limit: 150, live: true, snippets: 40 };
+            let _ = idx.search(&q); // warm
+            let t = Instant::now();
+            let r = idx.search(&q).unwrap();
+            eprintln!("{text:28} {mode:8} -> {:4} files in {:?}", r.hits.len(), t.elapsed());
+            q.limit = 1;
+        }
     }
 }

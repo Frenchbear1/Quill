@@ -42,6 +42,9 @@ pub struct Entry {
     /// pages with matches
     #[serde(skip_serializing_if = "Option::is_none")]
     pub pg: Option<Vec<u32>>,
+    /// content search: the matching part (for fetching its snippet later)
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub x: Option<i64>,
 }
 
 #[derive(Debug, Clone, Copy, Deserialize, Serialize, PartialEq, Eq, Default)]

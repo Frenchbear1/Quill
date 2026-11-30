@@ -329,6 +329,7 @@ pub struct Handler {
     pub id: u32,
     pub name: String,
     pub icon: Option<String>,
+    pub exe: String,
     pub recommended: bool,
 }
 
@@ -367,7 +368,8 @@ pub fn open_with_list(path: String) -> R<Vec<Handler>> {
             .into_iter()
             .map(|h| Handler {
                 id: h.id,
-                icon: if h.icon_file.is_empty() { None } else { Some(format!("{}#{}", h.icon_file, h.icon_index)) },
+                icon: Some(format!("{}#{}", h.icon_file, h.icon_index)),
+                exe: h.exe,
                 name: h.name,
                 recommended: h.recommended,
             })
@@ -826,6 +828,7 @@ pub fn index_configure(state: State<AppState>, enabled: bool, extra: Vec<String>
         }
     }
     state.index.configure(enabled, roots.clone());
+    state.index.warm();
     roots
 }
 
@@ -854,19 +857,37 @@ pub async fn content_search(state: State<'_, AppState>, query: crate::index::Que
         let entries = r
             .hits
             .into_iter()
-            .filter_map(|h| {
-                let mut e = entry_for(&h.path)?;
-                e.r = Some(h.snippet);
+            .map(|h| {
+                // Built from the index (no disk access), so results come back instantly.
+                let pth = std::path::Path::new(&h.path);
+                let mut e = Entry {
+                    n: pth.file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default(),
+                    s: h.size,
+                    m: h.mtime,
+                    c: h.mtime,
+                    p: pth.parent().map(|x| x.to_string_lossy().into_owned()),
+                    ..Default::default()
+                };
+                e.r = if h.snippet.is_empty() { None } else { Some(h.snippet) };
+                e.x = Some(h.rid);
                 e.g = if h.page > 0 { Some(h.page) } else { None };
                 e.h = Some(h.hits);
                 if !h.pages.is_empty() {
                     e.pg = Some(h.pages);
                 }
-                Some(e)
+                e
             })
             .collect();
         Ok(ContentResults { entries, ms: r.ms, terms: r.terms })
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub async fn content_snippets(state: State<'_, AppState>, query: crate::index::Query, rids: Vec<i64>) -> R<Vec<(i64, String)>> {
+    let index = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || index.snippets(&query, &rids))
+        .await
+        .map_err(|e| e.to_string())?
 }

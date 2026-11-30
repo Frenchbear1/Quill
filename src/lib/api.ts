@@ -13,6 +13,7 @@ export type Entry = {
   /** best page for a content hit */ g?: number;
   /** how many pages/parts matched */ h?: number;
   /** pages with matches */ pg?: number[];
+  /** content hit: matching part id (to fetch its snippet) */ x?: number;
 };
 
 export const ATTR = { hidden: 1, system: 2, readonly: 4, link: 8, cloud: 16 } as const;
@@ -83,7 +84,7 @@ export type TransferResult = {
   cancelled: boolean;
 };
 export type Policy = "replace" | "skip" | "keepBoth";
-export type Handler = { id: number; name: string; icon: string | null; recommended: boolean };
+export type Handler = { id: number; name: string; icon: string | null; exe: string; recommended: boolean };
 export type DirSize = { bytes: number; files: number; folders: number; done: boolean };
 export type TextPreview = { text: string; truncated: boolean; binary: boolean };
 export type EditDoc = {
@@ -111,6 +112,8 @@ export type ContentQuery = {
   matchCase: boolean;
   scope: string;
   limit: number;
+  live?: boolean;
+  snippets?: number;
 };
 export type SearchBatch = { entries: Entry[]; done: boolean; scanned: number };
 
@@ -133,11 +136,11 @@ export function thumbUrl(path: string, size = 128, modified = 0): string {
   return proto(`/thumb?size=${size}&m=${modified}&path=${encodeURIComponent(path)}`);
 }
 
-export function appIconUrl(location: string, size = 32): string {
+export function appIconUrl(location: string, size = 32, exe = ""): string {
   const i = location.lastIndexOf("#");
   const file = i >= 0 ? location.slice(0, i) : location;
   const index = i >= 0 ? location.slice(i + 1) : "0";
-  return proto(`/appicon?size=${size}&index=${index}&file=${encodeURIComponent(file)}`);
+  return proto(`/appicon?size=${size}&index=${index}&file=${encodeURIComponent(file)}&exe=${encodeURIComponent(exe)}`);
 }
 
 let opCounter = 1;
@@ -230,4 +233,6 @@ export const api = {
   indexRebuild: () => invoke<void>("index_rebuild"),
   contentSearch: (query: ContentQuery) =>
     invoke<{ entries: Entry[]; ms: number; terms: string[] }>("content_search", { query }),
+  contentSnippets: (query: ContentQuery, rids: number[]) =>
+    invoke<[number, string][]>("content_snippets", { query, rids }),
 };

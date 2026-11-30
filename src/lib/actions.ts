@@ -354,8 +354,8 @@ async function openWithItems(tab: Tab, paths: string[]): Promise<MenuItem[]> {
     for (const h of handlers) {
       items.push({
         label: h.name,
-        iconUrl: h.icon ? appIconUrl(h.icon, 32) : undefined,
-        icon: h.icon ? undefined : AppWindow,
+        iconUrl: appIconUrl(h.icon ?? "", 32, h.exe),
+        icon: AppWindow, // shown if the real icon can't be found
         run: () => api.openWithInvoke(h.id, paths).catch((e) => toast(String(e), "error")),
       });
     }

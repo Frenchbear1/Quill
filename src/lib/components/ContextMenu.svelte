@@ -25,6 +25,7 @@
   let active = $state(-1);
   let open = $state<{ index: number; items: MenuItem[] | null; rect: DOMRect } | null>(null);
   let hoverTimer: ReturnType<typeof setTimeout>;
+  let broken = $state(new Set<number>());
 
   // Keep the menu on screen; flip submenus to the left when needed.
   $effect(() => {
@@ -145,8 +146,8 @@
         <span class="ico">
           {#if item.checked}
             <Check size={14} />
-          {:else if item.iconUrl}
-            <img src={item.iconUrl} alt="" width="16" height="16" />
+          {:else if item.iconUrl && !broken.has(i)}
+            <img src={item.iconUrl} alt="" width="16" height="16" onerror={() => (broken = new Set([...broken, i]))} />
           {:else if item.icon}
             {@const Icon = item.icon}
             <Icon size={15} />

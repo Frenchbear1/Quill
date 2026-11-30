@@ -161,8 +161,9 @@ pub fn handle(plugins_dir: &Path, req: &Request<Vec<u8>>) -> Response<Vec<u8>> {
             #[cfg(windows)]
             {
                 let file = param(&q, "file").unwrap_or("");
+                let exe = param(&q, "exe").unwrap_or("");
                 let index: i32 = param(&q, "index").and_then(|s| s.parse().ok()).unwrap_or(0);
-                match crate::win::icons::icon_from_location(file, index, size as u32) {
+                match crate::win::icons::app_icon(file, index, exe, size as u32) {
                     Some(png) => respond(200, "image/png", png),
                     None => not_found(),
                 }

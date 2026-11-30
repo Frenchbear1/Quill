@@ -34,7 +34,7 @@
   function onSearchInput() {
     if (!contents) return;
     clearTimeout(timer);
-    timer = setTimeout(() => tab.runContentSearch(tab.filter), 110);
+    timer = setTimeout(() => tab.runContentSearch(tab.filter), 60);
   }
 
   // Close the options popover when clicking elsewhere.

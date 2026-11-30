@@ -370,21 +370,33 @@ export class Tab {
       this.focus = null;
     }
     this.search = { query: q, root: root || this.path, running: true, scanned: 0, id, kind: "contents", everywhere: !scope };
+    const cq = {
+      text: q,
+      mode: settings.contentMode,
+      near: settings.nearDistance,
+      where: settings.searchWhere,
+      matchCase: settings.matchCase,
+      scope: scope && !this.virtual ? scope : "",
+      limit: 300,
+      live: true,
+      snippets: 40,
+    };
     try {
-      const r = await api.contentSearch({
-        text: q,
-        mode: settings.contentMode,
-        near: settings.nearDistance,
-        where: settings.searchWhere,
-        matchCase: settings.matchCase,
-        scope: scope && !this.virtual ? scope : "",
-        limit: 400,
-      });
+      const r = await api.contentSearch(cq);
       if (this.search?.id !== id) return;
       this.entries = r.entries;
       this.search.ms = r.ms;
       this.search.error = undefined;
       ui.highlight = r.terms;
+      // Fill in the rest of the snippets right after the first screen shows.
+      const missing = r.entries.filter((e) => !e.r && e.x !== undefined);
+      for (let i = 0; i < missing.length; i += 60) {
+        const chunk = missing.slice(i, i + 60);
+        const got = await api.contentSnippets(cq, chunk.map((e) => e.x!)).catch(() => []);
+        if (this.search?.id !== id) return;
+        const map = new Map(got);
+        this.entries = this.entries.map((e) => (e.x !== undefined && map.has(e.x) ? { ...e, r: map.get(e.x) } : e));
+      }
     } catch (e) {
       if (this.search?.id !== id) return;
       this.entries = [];

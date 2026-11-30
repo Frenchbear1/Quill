@@ -12,6 +12,17 @@
 
   const s = $derived(tab.search!);
   const items = $derived(tab.entries);
+  // Draw a screenful first, then more as you scroll.
+  let shown = $state(60);
+  $effect(() => {
+    void s.query;
+    shown = 60;
+  });
+  const visibleItems = $derived(items.slice(0, shown));
+  function onScroll(e: Event) {
+    const el = e.currentTarget as HTMLElement;
+    if (el.scrollTop + el.clientHeight > el.scrollHeight - 600 && shown < items.length) shown += 60;
+  }
   const modeLabel: Record<string, string> = {
     any: "Any word",
     all: "All words",
@@ -42,6 +53,7 @@
     if (!items.length) return;
     const i = items.findIndex((e) => entryKey(e) === tab.focus);
     const n = Math.max(0, Math.min(items.length - 1, i < 0 ? 0 : i + d));
+    if (n >= shown) shown = n + 30;
     select(items[n]);
     tick().then(() => list?.querySelector(`[data-i="${n}"]`)?.scrollIntoView({ block: "nearest" }));
   }
@@ -65,7 +77,7 @@
 </script>
 
 <!-- svelte-ignore a11y_no_noninteractive_tabindex -->
-<div class="results files" tabindex="0" role="listbox" aria-label="Files containing your search" bind:this={list} onkeydown={onKey}>
+<div class="results files" tabindex="0" role="listbox" aria-label="Files containing your search" bind:this={list} onkeydown={onKey} onscroll={onScroll}>
   <header>
     <div class="title">
       {#if s.running && !items.length}
@@ -73,7 +85,7 @@
       {:else if s.error}
         <TriangleAlert size={15} /> {s.error}
       {:else}
-        <strong>{items.length >= 400 ? "400+" : items.length.toLocaleString()}</strong>
+        <strong>{items.length >= 300 ? "300+" : items.length.toLocaleString()}</strong>
         {items.length === 1 ? "file contains" : "files contain"} “{s.query}”
       {/if}
     </div>
@@ -89,7 +101,7 @@
     </div>
   </header>
 
-  {#each items as e, i (entryKey(e))}
+  {#each visibleItems as e, i (entryKey(e))}
     {@const k = entryKey(e)}
     <div
       class="hit"
@@ -114,7 +126,7 @@
           {#if where(e)}<span class="badge">{where(e)}</span>{/if}
           <span class="folder">{e.p}</span>
         </div>
-        {#if e.r}<div class="snip">{@html snippet(e)}</div>{/if}
+        {#if e.r}<div class="snip">{@html snippet(e)}</div>{:else if e.x !== undefined}<div class="snip pending"></div>{/if}
       </div>
     </div>
   {:else}
@@ -249,6 +261,13 @@
     line-clamp: 2;
     -webkit-box-orient: vertical;
     overflow: hidden;
+  }
+  .snip.pending {
+    height: 14px;
+    width: 60%;
+    margin-top: 6px;
+    border-radius: 4px;
+    background: var(--hover);
   }
   .snip :global(mark) {
     background: color-mix(in srgb, var(--ink) 22%, transparent);

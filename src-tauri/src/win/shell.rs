@@ -18,6 +18,8 @@ pub struct Handler {
     pub name: String,
     pub icon_file: String,
     pub icon_index: i32,
+    /// the app's program (or packaged-app id), used when the icon location doesn't work
+    pub exe: String,
     pub recommended: bool,
 }
 
@@ -93,6 +95,7 @@ pub fn list_handlers(path: &str) -> Result<Vec<Handler>, String> {
             }
             let Some(h) = slot[0].take() else { break };
             let name = h.GetUIName().map(take_pwstr).unwrap_or_default();
+            let exe = h.GetName().map(take_pwstr).unwrap_or_default();
             if name.is_empty() {
                 continue;
             }
@@ -110,6 +113,7 @@ pub fn list_handlers(path: &str) -> Result<Vec<Handler>, String> {
                 name,
                 icon_file,
                 icon_index,
+                exe,
                 recommended,
             });
             objs.push(h);
@@ -177,4 +181,24 @@ pub fn properties(hwnd: Option<HWND>, path: &str) -> Result<(), String> {
 #[allow(dead_code)]
 fn _assert_interface() {
     let _ = IAssocHandler::IID;
+}
+
+#[cfg(test)]
+mod tests {
+    #[test]
+    fn open_with_apps_have_icons() {
+        let f = std::env::temp_dir().join("quill-openwith.txt");
+        std::fs::write(&f, b"hi").unwrap();
+        let handlers = super::list_handlers(&f.to_string_lossy()).unwrap();
+        assert!(!handlers.is_empty(), "Windows should know at least one app for .txt");
+        let mut ok = 0;
+        for h in &handlers {
+            let png = crate::win::icons::app_icon(&h.icon_file, h.icon_index, &h.exe, 32);
+            eprintln!("{:40} icon={} ({} #{} / {})", h.name, png.as_ref().map(|p| p.len()).unwrap_or(0), h.icon_file, h.icon_index, h.exe);
+            if png.map(|p| p.len() > 100).unwrap_or(false) {
+                ok += 1;
+            }
+        }
+        assert_eq!(ok, handlers.len(), "every app should get a real icon");
+    }
 }
