@@ -2,12 +2,16 @@
   import { FolderOpen, RefreshCw } from "@lucide/svelte";
   import { api } from "../api";
   import { applyViewEverywhere, groupFor, viewFor } from "../store.svelte";
+  import { SWATCHES } from "../looks.svelte";
+  import { resetSide } from "../sidebar.svelte";
+  import { isWindows } from "../api";
   import { activeTab, confirmDialog, refreshAll, saveSettings, settings, sys, toast, ui, type Settings, type TermSettings } from "../store.svelte";
   import { loadShells, terms } from "../term/terms.svelte";
   import { size as fmtSize } from "../fmt";
   import { applyTheme } from "../theme";
   import { loadPluginManifests, plugins } from "../plugins.svelte";
   import Modal from "./Modal.svelte";
+  import Shortcuts from "./Shortcuts.svelte";
 
   const accents = ["#5b47e6", "#2f6fd6", "#0f8b8d", "#1f8a56", "#c2571a", "#c4314b", "#a1459e"];
 
@@ -117,6 +121,29 @@
         <button class:on={settings.density === "comfortable"} onclick={() => set("density", "comfortable")}>Comfortable</button>
       </div>
     </div>
+    <div class="row">
+      <span>Icons</span>
+      <div class="seg">
+        <button class:on={(settings.iconStyle ?? "quill") === "quill"} onclick={() => set("iconStyle", "quill")}>Quill</button>
+        {#if isWindows}<button class:on={settings.iconStyle === "windows"} onclick={() => set("iconStyle", "windows")}>Windows</button>{/if}
+        <button class:on={settings.iconStyle === "simple"} onclick={() => set("iconStyle", "simple")}>Simple</button>
+      </div>
+    </div>
+    <div class="row">
+      <span>Folder colour</span>
+      <div class="swatches">
+        <button class="sw def" class:on={!settings.folderColor} title="Theme colour" aria-label="Theme colour" onclick={() => set("folderColor", "")}></button>
+        {#each SWATCHES as c}
+          <button class="sw" class:on={settings.folderColor === c} style:background={c} aria-label="Folder colour {c}" onclick={() => set("folderColor", c)}></button>
+        {/each}
+      </div>
+    </div>
+    <p class="note muted">To colour one file or folder or give it a badge, right-click it and choose Customize icon.</p>
+    <div class="row">
+      <span>Sidebar</span>
+      <button class="btn" onclick={resetSide}>Reset the sidebar</button>
+    </div>
+    <p class="note muted">Right-click the sidebar to add groups or bring back hidden items. Drag items and group headings to rearrange them, and click a heading to fold it.</p>
     <div class="row">
       <span>Views</span>
       <button class="btn" onclick={() => { applyViewEverywhere(viewFor(activeTab().path), groupFor(activeTab().path)); toast("Every folder now uses this view"); }}>Use this view in every folder</button>
@@ -236,6 +263,11 @@
     <div class="actions">
       <button class="btn" onclick={clearHistory}>Clear history</button>
     </div>
+  </section>
+
+  <section>
+    <h3>Keyboard shortcuts</h3>
+    <Shortcuts />
   </section>
 
   <section>
@@ -435,5 +467,24 @@
   .about {
     margin: 18px 0 0;
     font-size: var(--t-sm);
+  }
+  .swatches {
+    display: flex;
+    gap: 5px;
+    flex-wrap: wrap;
+    justify-content: flex-end;
+  }
+  .sw {
+    width: 20px;
+    height: 20px;
+    border-radius: 50%;
+    box-shadow: inset 0 0 0 1px rgb(0 0 0 / 0.12);
+  }
+  .sw.def {
+    background: var(--folder);
+  }
+  .sw.on {
+    outline: 2px solid var(--ink);
+    outline-offset: 2px;
   }
 </style>

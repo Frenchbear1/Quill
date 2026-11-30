@@ -2,8 +2,8 @@
 // palette both read from this list.
 
 import {
-  copyAsPath, createItem, goUp, invertSelection, selectAll, setGroup, setView, terminalHere, toggleHidden, togglePin,
-  togglePreview,
+  copyAsPath, copySelection, createItem, deleteSelection, goUp, invertSelection, paste, selectAll, setGroup, setView,
+  startRename, terminalHere, toggleHidden, togglePin, togglePreview,
 } from "./actions";
 import {
   activeTab, app, closeTab, FORYOU, HOME, openTab, persistTabs, RECENT, reopenClosedTab, settings, sys, ui, undo,
@@ -19,10 +19,47 @@ export type Command = {
   keys?: string[];
   /** Works even while typing in a text box. */
   global?: boolean;
+  /** Only while the file list has focus. */
+  files?: boolean;
   run: () => void;
 };
 
+/** Your shortcuts on top of the built-in ones (Settings → Keyboard shortcuts). */
 export function commands(): Command[] {
+  const map = settings.keymap ?? {};
+  return builtin().map((c) => {
+    const keys = map[c.id];
+    if (!keys) return c.shortcut || !c.keys?.length ? c : { ...c, shortcut: comboLabel(c.keys[0]) };
+    return { ...c, keys, shortcut: keys[0] ? comboLabel(keys[0]) : undefined };
+  });
+}
+
+/** Commands with shortcuts that can be changed (not "switch to tab 3"). */
+export function bindable(): Command[] {
+  return builtin().filter((c) => !/^tab\.\d$/.test(c.id));
+}
+
+export function defaultKeys(id: string): string[] {
+  return builtin().find((c) => c.id === id)?.keys ?? [];
+}
+
+const keyNames: Record<string, string> = {
+  arrowleft: "Left", arrowright: "Right", arrowup: "Up", arrowdown: "Down", pageup: "PgUp", pagedown: "PgDn",
+  delete: "Del", escape: "Esc", space: "Space", browserback: "Back button", browserforward: "Forward button",
+  enter: "Enter", backspace: "Backspace", insert: "Ins", home: "Home", end: "End", tab: "Tab",
+};
+
+export function comboLabel(combo: string): string {
+  return combo
+    .split("+")
+    .map((p, i, a) => {
+      if (i < a.length - 1) return p[0].toUpperCase() + p.slice(1);
+      return keyNames[p] ?? (p.length === 1 ? p.toUpperCase() : p[0].toUpperCase() + p.slice(1));
+    })
+    .join("+");
+}
+
+function builtin(): Command[] {
   const tab = activeTab();
   const cycle = (d: number) => {
     app.active = (app.active + d + app.tabs.length) % app.tabs.length;

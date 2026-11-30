@@ -38,6 +38,11 @@ export type Settings = {
   restoreTabs: boolean;
   gridSize: number;
   pinned: string[];
+  /** quill = Quill's own icons; windows = the icons Windows shows; simple = outlines */
+  iconStyle: "quill" | "windows" | "simple";
+  /** command id → key combos, replacing the built-in ones */
+  keymap: Record<string, string[]>;
+  folderColor: string;
   learn: boolean;
   recentScope: "folders" | "drives" | "off";
   recentFromWindows: boolean;
@@ -89,6 +94,9 @@ const defaults: Settings = {
   restoreTabs: true,
   gridSize: 112,
   pinned: [],
+  iconStyle: "quill",
+  keymap: {},
+  folderColor: "",
   learn: true,
   recentScope: "folders",
   recentFromWindows: true,
@@ -597,6 +605,8 @@ export const ui = $state({
   dragging: null as null | { count: number; label: string; x: number; y: number; target: string | null; copy: boolean },
   bulkRename: null as null | string[],
   properties: null as null | string[],
+  /** paths whose icon is being customized */
+  looks: null as null | string[],
   /** which view the right-hand pane shows */
   rightView: "preview" as "preview" | "terminal",
   terminalOpen: false,

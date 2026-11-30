@@ -2,6 +2,8 @@
   import { isWindows, iconUrl, thumbUrl } from "../api";
   import { kindColor, kindOf, nativeIconExts, thumbExts } from "../filetypes";
   import { extOf } from "../fmt";
+  import { lookFor } from "../looks.svelte";
+  import { settings } from "../store.svelte";
 
   let {
     name,
@@ -11,6 +13,7 @@
     size = 20,
     thumb = false,
     link = false,
+    look: forced = undefined,
   }: {
     name: string;
     dir?: boolean;
@@ -19,18 +22,27 @@
     size?: number;
     thumb?: boolean;
     link?: boolean;
+    /** show this look instead of the saved one (for previews) */
+    look?: { color?: string; emoji?: string };
   } = $props();
 
   const ext = $derived(dir ? "" : extOf(name));
   const kind = $derived(kindOf({ n: name, d: dir }));
-  const color = $derived(kindColor[kind]);
-  const native = $derived(isWindows && !dir && path && nativeIconExts.has(ext));
+  const look = $derived(forced ?? lookFor(path));
+  const style = $derived(settings.iconStyle ?? "quill");
+  const color = $derived(look?.color ?? (style === "simple" ? "var(--text-2)" : kindColor[kind]));
+  // Folder colour: the item's own, else the one chosen in Settings, else the theme's.
+  const folder = $derived(look?.color ?? (settings.folderColor || ""));
+  const native = $derived(
+    isWindows && !!path && !look?.color && (style === "windows" ? true : !dir && nativeIconExts.has(ext)),
+  );
   const wantsThumb = $derived(thumb && !dir && path && thumbExts.has(ext));
   let failed = $state(false);
   let thumbFailed = $state(false);
   const label = $derived(ext.length <= 4 ? ext.toUpperCase() : ext.slice(0, 4).toUpperCase());
 </script>
 
+<span class="fi" style:width="{size}px" style:height="{size}px">
 {#if wantsThumb && !thumbFailed}
   <img
     class="thumb"
@@ -54,10 +66,15 @@
     draggable="false"
     onerror={() => (failed = true)}
   />
+{:else if dir && style === "simple"}
+  <svg class="ic" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
+    <path d="M4 9.2a2 2 0 0 1 2-2h6.4c.5 0 1 .2 1.4.6l1.9 1.9H26a2 2 0 0 1 2 2v13.1a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2z" fill="none" stroke={folder || "var(--text-2)"} stroke-width="1.8" stroke-linejoin="round" />
+    <path d="M4 13.5h24" stroke={folder || "var(--text-2)"} stroke-width="1.8" />
+  </svg>
 {:else if dir}
   <svg class="ic" width={size} height={size} viewBox="0 0 32 32" aria-hidden="true">
-    <path d="M3 8.6a2.1 2.1 0 0 1 2.1-2.1h6.8c.6 0 1.1.2 1.5.6l2 2h11.5a2.1 2.1 0 0 1 2.1 2.1v14.2a2.1 2.1 0 0 1-2.1 2.1H5.1A2.1 2.1 0 0 1 3 25.4z" fill="var(--folder-back)" />
-    <path d="M3 13.1a2.1 2.1 0 0 1 2.1-2.1h21.8a2.1 2.1 0 0 1 2.1 2.1v12.3a2.1 2.1 0 0 1-2.1 2.1H5.1A2.1 2.1 0 0 1 3 25.4z" fill="var(--folder)" />
+    <path d="M3 8.6a2.1 2.1 0 0 1 2.1-2.1h6.8c.6 0 1.1.2 1.5.6l2 2h11.5a2.1 2.1 0 0 1 2.1 2.1v14.2a2.1 2.1 0 0 1-2.1 2.1H5.1A2.1 2.1 0 0 1 3 25.4z" fill={folder ? `color-mix(in srgb, ${folder} 62%, #000 0%)` : "var(--folder-back)"} opacity={folder ? 0.72 : 1} />
+    <path d="M3 13.1a2.1 2.1 0 0 1 2.1-2.1h21.8a2.1 2.1 0 0 1 2.1 2.1v12.3a2.1 2.1 0 0 1-2.1 2.1H5.1A2.1 2.1 0 0 1 3 25.4z" fill={folder || "var(--folder)"} />
     <path d="M3 13.1a2.1 2.1 0 0 1 2.1-2.1h21.8a2.1 2.1 0 0 1 2.1 2.1v.9H3z" fill="#fff" opacity=".18" />
     {#if link}
       <circle cx="9" cy="23" r="5" fill="var(--surface)" />
@@ -77,8 +94,26 @@
     {/if}
   </svg>
 {/if}
+{#if look?.emoji}
+  <span class="badge" style:font-size="{Math.max(9, Math.round(size * 0.4))}px">{look.emoji}</span>
+{/if}
+</span>
 
 <style>
+  .fi {
+    position: relative;
+    display: inline-grid;
+    place-items: center;
+    flex: none;
+  }
+  .badge {
+    position: absolute;
+    right: -3px;
+    bottom: -3px;
+    line-height: 1;
+    filter: drop-shadow(0 0 1px var(--surface)) drop-shadow(0 0 1px var(--surface));
+    pointer-events: none;
+  }
   img,
   svg {
     display: block;

@@ -20,7 +20,15 @@
 
   $effect(() => {
     const prev = document.activeElement as HTMLElement | null;
-    const first = box?.querySelector<HTMLElement>("[data-autofocus], input, select, textarea, .btn.primary, button");
+    // In order of preference: a marked element, a text box you can see without
+    // scrolling, the main button, then anything (not the close button first).
+    const body = box?.querySelector<HTMLElement>(".body");
+    const bottom = body?.getBoundingClientRect().bottom ?? 0;
+    const field = [...(body?.querySelectorAll<HTMLElement>("input:not([type]), input[type=text], input[type=search], textarea") ?? [])].find(
+      (el) => el.getBoundingClientRect().bottom <= bottom,
+    );
+    const first =
+      box?.querySelector<HTMLElement>("[data-autofocus]") ?? field ?? box?.querySelector<HTMLElement>(".btn.primary") ?? box?.querySelector<HTMLElement>("button");
     first?.focus();
     return () => prev?.focus?.();
   });

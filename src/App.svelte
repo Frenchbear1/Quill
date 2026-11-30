@@ -26,6 +26,7 @@
   import Settings from "./lib/components/Settings.svelte";
   import BulkRename from "./lib/components/BulkRename.svelte";
   import Properties from "./lib/components/Properties.svelte";
+  import LookDialog from "./lib/components/LookDialog.svelte";
   import Home from "./lib/components/Home.svelte";
   import ContentResults from "./lib/components/ContentResults.svelte";
 
@@ -132,6 +133,13 @@
     const info = await api.stat(path).catch(() => null);
     if (!info?.exists) return;
     if (info.isDir) {
+      // Already open? Switch to that tab instead of adding another.
+      const same = (p: string) => p.toLowerCase().replace(/[\\/]+$/, "") === info.path.toLowerCase().replace(/[\\/]+$/, "");
+      const i = app.tabs.findIndex((t) => same(t.path));
+      if (i >= 0) {
+        app.active = i;
+        return;
+      }
       openTab(info.path);
       return;
     }
@@ -147,7 +155,7 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties || ui.presetEdit) return;
+    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties || ui.presetEdit || ui.looks) return;
     if (ui.menu) return;
     const combo = comboOf(e);
     const typing = isTyping(e.target);
@@ -156,8 +164,10 @@
     // Inside a terminal, the shell gets nearly every key (Ctrl+W, Ctrl+K… mean things there).
     const inTerminal = !!(e.target as HTMLElement | null)?.closest?.(".xterm");
     if (inTerminal && !["ctrl+tab", "ctrl+shift+tab", "ctrl+`"].includes(combo)) return;
+    const inFiles = !!(e.target as HTMLElement | null)?.closest?.(".files");
     for (const c of commands()) {
       if (c.keys?.includes(combo)) {
+        if (c.files && (!inFiles || activeTab()?.renaming)) continue;
         if (inEditor && !(c.id.startsWith("tab.") || c.id === "palette" || c.id === "settings")) return;
         if (typing && !c.global) return;
         if (typing && c.id === "select.all") return;
@@ -245,6 +255,7 @@
 {#if ui.settings}<Settings />{/if}
 {#if ui.bulkRename}<BulkRename paths={ui.bulkRename} />{/if}
 {#if ui.properties}<Properties paths={ui.properties} />{/if}
+{#if ui.looks}<LookDialog paths={ui.looks} />{/if}
 {#if ui.presetEdit}<PresetDialog draft={ui.presetEdit} />{/if}
 <Dialogs />
 <Toasts />

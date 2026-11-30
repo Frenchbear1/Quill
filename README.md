@@ -12,7 +12,7 @@
 
 Grab the latest build from [Releases](https://github.com/Frenchbear1/Quill/releases) or from the newest run on the [Actions tab](https://github.com/Frenchbear1/Quill/actions):
 
-- **Quill_x.y.z_x64-setup.exe**: the installer (about 1.6 MB, no admin rights needed)
+- **Quill_x.y.z_x64-setup.exe**: the installer (about 5 MB, no admin rights needed)
 - **Quill_x.y.z_x64_en-US.msi**: an MSI installer, if you prefer
 - **Quill-portable.exe**: a single file you can run from anywhere
 
@@ -25,6 +25,10 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 - **Edit text and code right in the preview pane.** Click **Edit** (or double-click the preview) for a full code editor with syntax colours, find and replace, and Ctrl+S to save. It keeps each file's encoding and line endings exactly as they were, warns you if another app changed the file, and asks before throwing away unsaved work. The expand button fills the window. The editor only loads the first time you use it.
 - **Built-in terminal** on the right. Press the terminal button (or Ctrl+`) and you're already in the folder you're looking at. It runs your real shell (PowerShell 7, Windows PowerShell, Command Prompt, Git Bash or WSL) with several tabs, themes, fonts, cursor styles and a see-through background. **Presets** are one-tap buttons like "Claude" that open a terminal and run the command for you; each can use a fixed folder, a different shell, or run as admin in its own window. A "Go to <folder>" button follows you as you browse. Ctrl+C copies when text is selected, Ctrl+V pastes, and right-click copies or pastes.
 - **Search inside files.** Flip the search box to **In files** (Alt+I) to search the text of your documents (PDF, Word, Excel, PowerPoint, OpenDocument, HTML, Markdown, text and code) as you type, with the same search types as Findly: All words, Any word, Exact phrase, Near, and Boolean (AND, OR, NOT, brackets), plus `-word`, `"phrases"`, `word*`, `type:pdf`, and Anywhere / Headings / Captions / Body. Results show the matching line, PDFs open at the right page, and the preview highlights your words. A SQLite full-text index keeps it instant; it covers Documents, Desktop and Downloads (add more in Settings), builds quietly in the background at low priority, skips system folders and OneDrive online-only files, and keeps itself up to date.
+- **Eight views, grouped like File Explorer.** Extra large, large, medium and small icons, List, Details, Tiles and Content (which shows the first words of each document). Group by name, date (Today, Yesterday, Earlier this week, Last month…), type, kind or size; click a group's heading to fold it, double-click to select it. Tap the view button to pick a view, or press it and slide up or down to change views as you move. Ctrl + mouse wheel works too. **Every folder remembers its own view and grouping**, and Downloads starts out grouped by date.
+- **A sidebar you arrange.** Make your own groups that fold like dropdowns, pin any file or folder into any group, drag items and headings to reorder them, rename entries, and hide the built-in ones you don't use (right-click the sidebar to bring them back).
+- **Your own icons.** Give any file or folder a colour and an emoji badge (right-click → Customize icon), pick a colour for all folders, and choose Quill's icons, the icons Windows shows, or simple outlines.
+- **A + button** for new folders, text and Markdown files, and Word, Excel and PowerPoint documents (made from the apps' own blank templates, like Explorer's New menu).
 - **Tabs** you can drag to reorder, middle-click to close, and that come back next time you open Quill.
 - **Search as you type.** Typing filters the current folder instantly. Press Enter to search every subfolder too. Wildcards work: `*.pdf`, `IMG_2024*`.
 - **Preview pane** (Alt+P) for images, video, audio, PDFs and text or code with syntax highlighting. Folders show their size as it's counted.
@@ -37,7 +41,13 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 - **Light and dark themes**, Mica on Windows 11, and your Windows accent colour (or pick one).
 - **Plugins** that only load the first time you use them.
 
+## Make Quill your default file manager
+
+Open **Settings → Default file manager** and turn on **Open folders in Quill instead of File Explorer**. After that, double-clicking a folder or drive, pressing Win+E and the taskbar's File Explorer button all open Quill. Control Panel, the Recycle Bin and Windows' own Save and Open boxes still use Explorer. It only changes settings for your account (no admin needed), you can turn it off the same way, and uninstalling Quill turns it off too. If you use the portable exe, turn it off before deleting it.
+
 ## Keyboard shortcuts
+
+Every shortcut can be changed in **Settings → Keyboard shortcuts**: click + next to a command and press the keys you want. Commands without a shortcut (like running a terminal preset or making a Word document) can get one too.
 
 | Action | Keys |
 | --- | --- |
@@ -54,7 +64,7 @@ Quill needs Windows 10 or 11. It uses the WebView2 runtime that already ships wi
 | Copy path | Ctrl+Shift+C |
 | Show hidden items | Ctrl+H |
 | Preview pane | Alt+P |
-| Details view, grid view | Ctrl+Shift+6, Ctrl+Shift+2 |
+| Views (extra large icons … content) | Ctrl+Shift+1 to Ctrl+Shift+8, or Ctrl + mouse wheel |
 | Properties | Alt+Enter |
 | Terminal here (show or hide) | Ctrl+` |
 | New terminal tab here | Ctrl+Shift+` |
@@ -137,15 +147,21 @@ src-tauri/src/
   recents.rs    new-file watcher for Recent
   search.rs     streaming recursive search
   watcher.rs    live folder updates (ReadDirectoryChangesW via notify)
+  newfile.rs    blank documents for the + menu (the apps' ShellNew templates)
   protocol.rs   quill:// for icons, thumbnails and plugin files
-  win/          Windows shell: Open with, native menu, icons, clipboard, drives
+  win/          Windows shell: Open with, native menu, icons, clipboard, drives,
+                default file manager switch
 src/
   lib/store.svelte.ts   tabs, selection, settings
   lib/actions.ts        everything you can do to files
+  lib/views.ts          views and Explorer-style grouping
+  lib/sidebar.svelte.ts your sidebar groups and pins
+  lib/looks.svelte.ts   custom icon colours and badges
+  lib/commands.ts       every command and its (rebindable) shortcut
   lib/components/       the interface
 ```
 
-The UI is Svelte 5 with no UI framework. The Rust side is about 3,000 lines. Quill was built from scratch, with ideas taken from open source explorers like Explorer++, Double Commander and Total Commander. Thanks to them.
+The UI is Svelte 5 with no UI framework. The Rust side is about 6,500 lines. Quill was built from scratch, with ideas taken from open source explorers like Explorer++, Double Commander and Total Commander. Thanks to them.
 
 ## License
 

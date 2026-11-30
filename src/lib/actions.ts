@@ -1,19 +1,21 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, FileText, NotebookPen, FileType, Sheet, Presentation,
+  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, FileText, NotebookPen, FileType, Sheet, Presentation,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
 import { executableExts, previewKind } from "./filetypes";
 import { basename, count, dirname, driveOf, join } from "./fmt";
 import {
   activeTab, app, closeEditor, conflictDialog, confirmDialog, editor, entryKey, entryPath, FORYOU, jobs, nav,
-  groupFor, openEditor, openTab, pushUndo, RECENT, refreshAll, rememberView, saveSettings, settings, toast, ui, undo,
+  groupFor, openEditor, openTab, promptDialog, pushUndo, RECENT, refreshAll, rememberView, saveSettings, settings, toast, ui, undo,
   viewFor, type MenuItem, type Tab,
 } from "./store.svelte";
 import { pluginMenuItems } from "./plugins.svelte";
 import { newTerminal } from "./term/terms.svelte";
 import { GROUPS, VIEWS, type GroupBy, type ViewMode } from "./views";
+import { moveLook } from "./looks.svelte";
+import { addSection, isPinned, pin, pinTargets, togglePinned, unpin } from "./sidebar.svelte";
 
 // ---------------------------------------------------------------- opening
 
@@ -238,6 +240,7 @@ export async function commitRename(tab: Tab, e: Entry, name: string) {
   const path = entryPath(tab, e);
   try {
     const newPath = await api.rename(path, clean);
+    moveLook(path, newPath);
     pushUndo("rename", async () => {
       await api.rename(newPath, e.n);
     });
@@ -303,11 +306,32 @@ export async function createItem(tab: Tab, folder: boolean | NewKind) {
 
 // ---------------------------------------------------------------- misc
 
-export function togglePin(path: string) {
-  const i = settings.pinned.indexOf(path);
-  if (i >= 0) settings.pinned.splice(i, 1);
-  else settings.pinned.push(path);
-  saveSettings();
+export function togglePin(path: string, dir = true) {
+  togglePinned(path, dir);
+}
+
+/** "Pin to sidebar", with a choice of group once you have more than one. */
+function pinItems(items: { path: string; dir: boolean }[]): MenuItem {
+  const all = items.every((i) => isPinned(i.path));
+  if (all) return { label: "Unpin from sidebar", icon: PinOff, run: () => items.forEach((i) => unpin(i.path)) };
+  const targets = pinTargets().filter((t) => t.title);
+  if (targets.length <= 1) return { label: "Pin to sidebar", icon: Pin, run: () => pin(items, targets[0]?.id) };
+  return {
+    label: "Pin to sidebar",
+    icon: Pin,
+    submenu: [
+      ...targets.map((t) => ({ label: t.title, run: () => pin(items, t.id) })),
+      "-",
+      {
+        label: "New group…",
+        icon: FolderPlus,
+        run: async () => {
+          const name = await promptDialog("New group", "Name", "", "Create");
+          if (name !== null) pin(items, addSection(name));
+        },
+      },
+    ],
+  };
 }
 
 export function selectAll(tab: Tab) {
@@ -476,10 +500,10 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
   items.push("-");
   items.push({ label: sel.length > 1 ? "Rename all…" : "Rename", icon: Pencil, shortcut: "F2", run: () => startRename(tab) });
   items.push({ label: "Delete", icon: Trash2, shortcut: "Del", danger: true, run: () => deleteSelection(tab) });
+  items.push("-");
+  items.push(pinItems(sel.map((x) => ({ path: entryPath(tab, x), dir: x.d }))));
+  items.push({ label: "Customize icon…", icon: Palette, run: () => (ui.looks = paths) });
   if (single && e.d) {
-    items.push("-");
-    const pinned = settings.pinned.includes(path);
-    items.push({ label: pinned ? "Unpin from sidebar" : "Pin to sidebar", icon: pinned ? PinOff : Pin, run: () => togglePin(path) });
     items.push({ label: "Open in terminal", icon: SquareTerminal, run: () => terminalHere(tab, e) });
     if (isWindows) items.push({ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab, e) });
   }
@@ -545,8 +569,10 @@ export function backgroundMenu(tab: Tab): MenuItem[] {
     ...(isWindows ? [{ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab) }] : []),
     { label: "Copy folder path", icon: ClipboardCopy, run: () => navigator.clipboard.writeText(tab.path).then(() => toast("Copied path")) },
   ];
-  const pinned = settings.pinned.includes(tab.path);
-  items.push({ label: pinned ? "Unpin from sidebar" : "Pin to sidebar", icon: pinned ? PinOff : Pin, run: () => togglePin(tab.path) });
+  if (!tab.virtual) {
+    items.push(pinItems([{ path: tab.path, dir: true }]));
+    items.push({ label: "Customize folder icon…", icon: Palette, run: () => (ui.looks = [tab.path]) });
+  }
   items.push("-");
   items.push({ label: "Properties", icon: Info, run: () => (ui.properties = [tab.path]) });
   if (isWindows) items.push({ label: "More Windows options", icon: SquareMousePointer, run: () => nativeMenu([tab.path]) });

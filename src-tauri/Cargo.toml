@@ -1,6 +1,6 @@
 [package]
 name = "quill"
-version = "0.3.0"
+version = "0.4.0"
 description = "A lightweight, polished file explorer for Windows"
 authors = ["David LaBarre"]
 license = "MIT"

@@ -5,8 +5,7 @@
   import { thumbExts, typeName } from "../filetypes";
   import { entryKey, entryPath, groupFor, settings, ui, viewFor, type Tab } from "../store.svelte";
   import {
-    backgroundMenu, commitRename, copySelection, deleteSelection, goUp, itemMenu, nativeMenu, openEntry,
-    openSelection, paste, setSort, showMenu, startRename, stepView,
+    backgroundMenu, commitRename, goUp, itemMenu, nativeMenu, openEntry, openSelection, setSort, showMenu, stepView,
   } from "../actions";
   import { beginItemDrag } from "../dnd";
   import { groupEntries, layoutFor, type Group } from "../views";
@@ -474,13 +473,8 @@
 
   function onKeyCapture(e: KeyboardEvent) {
     if (tab.renaming) return;
-    const ctrl = e.ctrlKey || e.metaKey;
-    if (ctrl && !e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); copySelection(tab, false); }
-    else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "x") { e.preventDefault(); copySelection(tab, true); }
-    else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "v") { e.preventDefault(); paste(tab); }
-    else if (e.key === "Delete") { e.preventDefault(); deleteSelection(tab, e.shiftKey); }
-    else if (e.key === "F2") { e.preventDefault(); startRename(tab); }
-    else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
+    // Copy, paste, delete, rename… are commands (rebindable in Settings).
+    if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
       e.preventDefault();
       const i = indexOfKey(tab.focus);
       const el = scroller?.querySelector<HTMLElement>(`[data-index="${i}"]`);
