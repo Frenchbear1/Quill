@@ -5,6 +5,7 @@ mod extract;
 mod index;
 mod listing;
 mod model;
+mod newfile;
 mod ops;
 mod platform;
 mod protocol;
@@ -252,6 +253,7 @@ pub fn run() {
             commands::index_rebuild,
             commands::content_search,
             commands::content_snippets,
+            commands::index_peek,
             commands::launch_paths,
             commands::default_app_status,
             commands::set_default_app,

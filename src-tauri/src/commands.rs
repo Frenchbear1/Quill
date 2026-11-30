@@ -892,6 +892,12 @@ pub async fn content_snippets(state: State<'_, AppState>, query: crate::index::Q
         .map_err(|e| e.to_string())?
 }
 
+#[tauri::command]
+pub async fn index_peek(state: State<'_, AppState>, paths: Vec<String>) -> R<Vec<(String, String)>> {
+    let index = state.index.clone();
+    tauri::async_runtime::spawn_blocking(move || index.peek(&paths)).await.map_err(|e| e.to_string())?
+}
+
 // ---------- default file manager ----------
 
 #[tauri::command]

@@ -1,6 +1,7 @@
 <script lang="ts">
   import { FolderOpen, RefreshCw } from "@lucide/svelte";
   import { api } from "../api";
+  import { applyViewEverywhere, groupFor, viewFor } from "../store.svelte";
   import { activeTab, confirmDialog, refreshAll, saveSettings, settings, sys, toast, ui, type Settings, type TermSettings } from "../store.svelte";
   import { loadShells, terms } from "../term/terms.svelte";
   import { size as fmtSize } from "../fmt";
@@ -117,9 +118,10 @@
       </div>
     </div>
     <div class="row">
-      <span>Grid icon size</span>
-      <input type="range" min="72" max="200" step="8" value={settings.gridSize} oninput={(e) => set("gridSize", Number(e.currentTarget.value))} />
+      <span>Views</span>
+      <button class="btn" onclick={() => { applyViewEverywhere(viewFor(activeTab().path), groupFor(activeTab().path)); toast("Every folder now uses this view"); }}>Use this view in every folder</button>
     </div>
+    <p class="note muted">Each folder remembers its own view and grouping. This makes the current folder's the default and resets the rest.</p>
   </section>
 
   <section>

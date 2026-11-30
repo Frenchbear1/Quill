@@ -1,14 +1,15 @@
 <script lang="ts">
-  import { ChevronUp, ChevronDown, FolderOpen, TriangleAlert, SearchX, Cloud } from "@lucide/svelte";
-  import { ATTR, type Entry } from "../api";
+  import { ChevronUp, ChevronDown, ChevronRight, FolderOpen, TriangleAlert, SearchX, Cloud } from "@lucide/svelte";
+  import { ATTR, api, type Entry } from "../api";
   import { ago, date, extOf, size as fmtSize, stem } from "../fmt";
   import { thumbExts, typeName } from "../filetypes";
-  import { entryKey, entryPath, settings, ui, type Tab } from "../store.svelte";
+  import { entryKey, entryPath, groupFor, settings, ui, viewFor, type Tab } from "../store.svelte";
   import {
     backgroundMenu, commitRename, copySelection, deleteSelection, goUp, itemMenu, nativeMenu, openEntry,
-    openSelection, paste, setSort, showMenu, startRename,
+    openSelection, paste, setSort, showMenu, startRename, stepView,
   } from "../actions";
   import { beginItemDrag } from "../dnd";
+  import { groupEntries, layoutFor, type Group } from "../views";
   import FileIcon from "./FileIcon.svelte";
   import { tick } from "svelte";
 
@@ -20,30 +21,93 @@
   let viewW = $state(800);
   let scrollTop = $state(0);
 
-  const grid = $derived(settings.view === "grid");
-  const rowH = $derived(settings.density === "compact" ? 26 : 32);
-  const tileW = $derived(settings.gridSize + 16);
-  const tileH = $derived(settings.gridSize + 44);
   const pad = 8;
-  const cols = $derived(grid ? Math.max(1, Math.floor((viewW - pad * 2) / tileW)) : 1);
-  const lineH = $derived(grid ? tileH : rowH);
+  const HEAD = 36;
+  const view = $derived(viewFor(tab.path));
+  const groupBy = $derived(tab.search ? "none" : groupFor(tab.path));
+  const L = $derived(layoutFor(view, settings.density === "compact"));
+  const details = $derived(view === "details");
+  const cols = $derived(L.itemW ? Math.max(1, Math.floor((viewW - pad * 2) / L.itemW)) : 1);
   const items = $derived(tab.visible);
-  const lines = $derived(Math.ceil(items.length / cols));
-  const contentH = $derived(lines * lineH + pad * 2);
-  const overscan = 6;
-  const firstLine = $derived(Math.max(0, Math.floor((scrollTop - pad) / lineH) - overscan));
-  const lastLine = $derived(Math.min(lines, Math.ceil((scrollTop + viewH) / lineH) + overscan));
-  const slice = $derived(items.slice(firstLine * cols, lastLine * cols));
+  const groups: Group[] = $derived(groupEntries(items, groupBy, settings.desc));
+
+  // Folded groups reset when you change folder or grouping.
+  let collapsed = $state(new Set<string>());
+  $effect(() => {
+    void tab.path;
+    void groupBy;
+    collapsed = new Set();
+  });
+
+  type Line =
+    | { kind: "h"; g: Group; y: number; h: number }
+    | { kind: "i"; idx: number[]; y: number; h: number };
+
+  /** Lay everything out once: lines (group headers, rows of items), display
+   *  order, and each item's position (for arrow keys and box-select). */
+  const model = $derived.by(() => {
+    const lines: Line[] = [];
+    const order: Entry[] = [];
+    let y = pad;
+    for (const g of groups) {
+      if (groupBy !== "none") {
+        lines.push({ kind: "h", g, y, h: HEAD });
+        y += HEAD;
+        if (collapsed.has(g.key)) continue;
+      }
+      const base = order.length;
+      const n = g.items.length;
+      const rows = Math.ceil(n / cols);
+      for (let r = 0; r < rows; r++) {
+        const idx: number[] = [];
+        for (let c = 0; c < cols; c++) {
+          const k = L.columnMajor ? c * rows + r : r * cols + c;
+          if (k >= n) {
+            if (L.columnMajor) continue;
+            break;
+          }
+          idx.push(base + k);
+        }
+        lines.push({ kind: "i", idx, y, h: L.itemH });
+        y += L.itemH;
+      }
+      for (const e of g.items) order.push(e);
+    }
+    const pos: { line: number; col: number }[] = new Array(order.length);
+    lines.forEach((ln, li) => {
+      if (ln.kind === "i") ln.idx.forEach((di, c) => (pos[di] = { line: li, col: c }));
+    });
+    const keyIndex = new Map<string, number>();
+    order.forEach((e, i) => keyIndex.set(entryKey(e), i));
+    return { lines, order, pos, keyIndex, height: y + pad };
+  });
+
+  // Only draw what's on screen, plus a margin.
+  const visibleLines = $derived.by(() => {
+    const { lines } = model;
+    const top = scrollTop - 400;
+    const bottom = scrollTop + viewH + 400;
+    let lo = 0;
+    let hi = lines.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (lines[mid].y + lines[mid].h < top) lo = mid + 1;
+      else hi = mid;
+    }
+    const out: Line[] = [];
+    for (let i = lo; i < lines.length && lines[i].y < bottom; i++) out.push(lines[i]);
+    return out;
+  });
 
   // Columns (details view)
-  type Col = "name" | "modified" | "type" | "size";
-  let widths = $state<Record<Exclude<Col, "name">, number>>(
+  type Col = "modified" | "type" | "size";
+  let widths = $state<Record<Col, number>>(
     JSON.parse(localStorage.getItem("quill.cols") ?? "null") ?? { modified: 160, type: 150, size: 96 },
   );
   const showType = $derived(viewW > 720);
   const showModified = $derived(viewW > 480);
 
-  function resizeCol(e: PointerEvent, col: Exclude<Col, "name">) {
+  function resizeCol(e: PointerEvent, col: Col) {
     e.stopPropagation();
     const x0 = e.clientX;
     const w0 = widths[col];
@@ -71,26 +135,61 @@
     tab.scrollTop = scrollTop;
   }
 
-  // ------------------------------------------------------------ helpers
-  const indexOfKey = (k: string | null) => (k ? items.findIndex((e) => entryKey(e) === k) : -1);
+  // Ctrl + mouse wheel steps through the views, like Explorer.
+  let wheelAcc = 0;
+  function onWheel(e: WheelEvent) {
+    if (!e.ctrlKey) return;
+    e.preventDefault();
+    wheelAcc += e.deltaY;
+    if (Math.abs(wheelAcc) >= 60) {
+      stepView(wheelAcc > 0 ? 1 : -1);
+      wheelAcc = 0;
+    }
+  }
 
-  function scrollIntoView(index: number) {
-    if (!scroller || index < 0) return;
-    const line = Math.floor(index / cols);
-    const top = pad + line * lineH;
-    const bottom = top + lineH;
-    if (top < scroller.scrollTop) scroller.scrollTop = top - pad;
-    else if (bottom > scroller.scrollTop + viewH) scroller.scrollTop = bottom - viewH + pad;
+  // ------------------------------------------------------------ Content view: the first words of each document
+  let peeks = $state(new Map<string, string>());
+  let peekTimer: ReturnType<typeof setTimeout> | undefined;
+  $effect(() => {
+    if (view !== "content" || tab.virtual) return;
+    const want = visibleLines
+      .flatMap((ln) => (ln.kind === "i" ? ln.idx.map((di) => model.order[di]) : []))
+      .filter((e) => e && !e.d)
+      .map((e) => entryPath(tab, e))
+      .filter((p) => !peeks.has(p));
+    if (!want.length) return;
+    clearTimeout(peekTimer);
+    peekTimer = setTimeout(async () => {
+      const got = await api.indexPeek(want).catch(() => [] as [string, string][]);
+      const next = new Map(peeks);
+      for (const p of want) next.set(p, "");
+      for (const [p, t] of got) next.set(p, t);
+      peeks = next;
+    }, 120);
+  });
+
+  // ------------------------------------------------------------ selection helpers
+  const indexOfKey = (k: string | null) => (k ? (model.keyIndex.get(k) ?? -1) : -1);
+
+  function scrollIntoView(di: number) {
+    if (!scroller || di < 0) return;
+    const p = model.pos[di];
+    if (!p) return;
+    const ln = model.lines[p.line];
+    const headroom = groupBy !== "none" ? HEAD : 0;
+    if (ln.y - headroom < scroller.scrollTop) scroller.scrollTop = ln.y - pad - headroom;
+    else if (ln.y + ln.h > scroller.scrollTop + viewH) scroller.scrollTop = ln.y + ln.h - viewH + pad;
   }
 
   function focusIndex(i: number, extend: boolean, toggle = false) {
-    if (!items.length) return;
-    i = Math.max(0, Math.min(items.length - 1, i));
-    const key = entryKey(items[i]);
+    const order = model.order;
+    if (!order.length) return;
+    i = Math.max(0, Math.min(order.length - 1, i));
+    const key = entryKey(order[i]);
     if (extend) {
       const a = Math.max(0, indexOfKey(tab.anchor));
       const [lo, hi] = a < i ? [a, i] : [i, a];
-      tab.selected = new Set(items.slice(lo, hi + 1).map(entryKey));
+      tab.selected = new Set(order.slice(lo, hi + 1).map(entryKey));
       tab.focus = key;
     } else if (toggle) {
       tab.focus = key;
@@ -98,6 +197,28 @@
       tab.select([key], key);
     }
     scrollIntoView(i);
+  }
+
+  /** The item straight above or below, skipping group headers. */
+  function vertical(cur: number, d: number): number {
+    const { pos, lines } = model;
+    if (cur < 0) return 0;
+    const p = pos[cur];
+    if (!p) return 0;
+    for (let li = p.line + d; li >= 0 && li < lines.length; li += d) {
+      const ln = lines[li];
+      if (ln.kind === "i") return ln.idx[Math.min(p.col, ln.idx.length - 1)];
+    }
+    return cur;
+  }
+
+  function horizontal(cur: number, d: number): number {
+    if (cur < 0) return 0;
+    if (!L.columnMajor) return cur + d;
+    const p = model.pos[cur];
+    const ln = p && model.lines[p.line];
+    if (!ln || ln.kind !== "i") return cur;
+    return ln.idx[p.col + d] ?? cur;
   }
 
   // ------------------------------------------------------------ mouse
@@ -122,9 +243,7 @@
     const wasSelected = tab.selected.has(key);
     if (!wasSelected) tab.select([key], key);
     tab.focus = key;
-    const paths = tab.selectedPaths();
-    beginItemDrag(e, paths, () => {
-      // A plain click on an already-selected item narrows the selection.
+    beginItemDrag(e, tab.selectedPaths(), () => {
       if (wasSelected && tab.selected.size > 1) tab.select([key], key);
     });
   }
@@ -152,18 +271,30 @@
     e.preventDefault();
     if (tab.search) return;
     tab.select([]);
-    if (e.shiftKey) {
+    if (e.shiftKey && !tab.virtual) {
       nativeMenu([tab.path], true);
       return;
     }
     showMenu(e.clientX, e.clientY, backgroundMenu(tab));
   }
 
+  function toggleGroup(g: Group) {
+    const next = new Set(collapsed);
+    if (next.has(g.key)) next.delete(g.key);
+    else next.add(g.key);
+    collapsed = next;
+  }
+
+  function selectGroup(g: Group) {
+    const keys = g.items.map(entryKey);
+    tab.select(keys, keys[0]);
+  }
+
   // Rubber-band selection on empty space.
   let band = $state<null | { x0: number; y0: number; x1: number; y1: number }>(null);
   function onBackgroundPointerDown(e: PointerEvent) {
     if (e.button !== 0 || !scroller) return;
-    if ((e.target as HTMLElement).closest(".item")) return;
+    if ((e.target as HTMLElement).closest(".item, .ghead")) return;
     scroller.focus({ preventScroll: true });
     const rect = scroller.getBoundingClientRect();
     const toContent = (cx: number, cy: number) => ({ x: cx - rect.left, y: cy - rect.top + scroller!.scrollTop });
@@ -176,25 +307,22 @@
     const update = () => {
       const p1 = toContent(lastClient.x, lastClient.y);
       band = { x0: p0.x, y0: p0.y, x1: p1.x, y1: p1.y };
-      const top = Math.min(p0.y, p1.y) - pad;
-      const bottom = Math.max(p0.y, p1.y) - pad;
+      const top = Math.min(p0.y, p1.y);
+      const bottom = Math.max(p0.y, p1.y);
       const left = Math.min(p0.x, p1.x) - pad;
       const right = Math.max(p0.x, p1.x) - pad;
       const next = new Set(base);
-      const l0 = Math.max(0, Math.floor(top / lineH));
-      const l1 = Math.min(lines - 1, Math.floor(bottom / lineH));
-      for (let l = l0; l <= l1; l++) {
-        for (let c = 0; c < cols; c++) {
-          const i = l * cols + c;
-          if (i >= items.length) break;
-          if (grid) {
-            const tx0 = c * tileW;
-            if (right < tx0 + 6 || left > tx0 + tileW - 6) continue;
+      for (const ln of model.lines) {
+        if (ln.kind !== "i" || ln.y + ln.h < top || ln.y > bottom) continue;
+        ln.idx.forEach((di, c) => {
+          if (L.itemW) {
+            const x0 = c * L.itemW;
+            if (right < x0 + 6 || left > x0 + L.itemW - 6) return;
           }
-          const k = entryKey(items[i]);
+          const k = entryKey(model.order[di]);
           if (base.has(k)) next.delete(k);
           else next.add(k);
-        }
+        });
       }
       tab.selected = next;
     };
@@ -228,37 +356,43 @@
 
   function onKey(e: KeyboardEvent) {
     if (tab.renaming) return;
-    const fi = Math.max(indexOfKey(tab.focus), -1);
-    const page = Math.max(1, Math.floor(viewH / lineH) - 1) * cols;
+    const order = model.order;
+    const fi = indexOfKey(tab.focus);
     const ext = e.shiftKey;
     const ctrl = e.ctrlKey || e.metaKey;
+    const pageLines = Math.max(1, Math.floor(viewH / L.itemH) - 1);
+    const vjump = (d: number, n: number) => {
+      let i = fi < 0 ? 0 : fi;
+      for (let k = 0; k < n; k++) i = vertical(i, d);
+      return i;
+    };
     switch (e.key) {
       case "ArrowDown":
         e.preventDefault();
-        focusIndex(fi < 0 ? 0 : fi + cols, ext, ctrl);
+        focusIndex(fi < 0 ? 0 : vertical(fi, 1), ext, ctrl);
         return;
       case "ArrowUp":
         if (e.altKey) return;
         e.preventDefault();
-        focusIndex(fi < 0 ? 0 : fi - cols, ext, ctrl);
+        focusIndex(fi < 0 ? 0 : vertical(fi, -1), ext, ctrl);
         return;
       case "ArrowRight":
-        if (!grid || e.altKey) return;
+        if (!L.itemW || e.altKey) return;
         e.preventDefault();
-        focusIndex(fi + 1, ext, ctrl);
+        focusIndex(horizontal(fi, 1), ext, ctrl);
         return;
       case "ArrowLeft":
-        if (!grid || e.altKey) return;
+        if (!L.itemW || e.altKey) return;
         e.preventDefault();
-        focusIndex(fi - 1, ext, ctrl);
+        focusIndex(horizontal(fi, -1), ext, ctrl);
         return;
       case "PageDown":
         e.preventDefault();
-        focusIndex(fi + page, ext, ctrl);
+        focusIndex(vjump(1, pageLines), ext, ctrl);
         return;
       case "PageUp":
         e.preventDefault();
-        focusIndex(fi - page, ext, ctrl);
+        focusIndex(vjump(-1, pageLines), ext, ctrl);
         return;
       case "Home":
         e.preventDefault();
@@ -266,7 +400,7 @@
         return;
       case "End":
         e.preventDefault();
-        focusIndex(items.length - 1, ext, ctrl);
+        focusIndex(order.length - 1, ext, ctrl);
         return;
       case " ":
         if (ctrl && tab.focus) {
@@ -306,9 +440,9 @@
       typed = now - typedAt > 800 ? e.key.toLowerCase() : typed + e.key.toLowerCase();
       typedAt = now;
       const startAt = typed.length === 1 ? fi + 1 : Math.max(0, fi);
-      const order = [...items.slice(startAt), ...items.slice(0, startAt)];
-      const hit = order.find((x) => x.n.toLowerCase().startsWith(typed));
-      if (hit) focusIndex(items.indexOf(hit), false);
+      const ord = [...order.slice(startAt), ...order.slice(0, startAt)];
+      const hit = ord.find((x) => x.n.toLowerCase().startsWith(typed));
+      if (hit) focusIndex(order.indexOf(hit), false);
     }
   }
 
@@ -333,22 +467,17 @@
     }
   }
 
-  // ------------------------------------------------------------ external file drops (from Explorer etc.)
-  export function dropTargetAt(x: number, y: number): string {
-    const el = document.elementFromPoint(x, y)?.closest<HTMLElement>("[data-drop-path]");
-    return el?.dataset.dropPath ?? tab.path;
-  }
-
   const sortIcon = (k: string) => (settings.sort === k ? (settings.desc ? ChevronDown : ChevronUp) : null);
   const isCut = (path: string) => ui.clipboardKeys.has(path);
+  const label = (e: Entry) => (settings.showExtensions || e.d ? e.n : stem(e.n));
+  const tileIcon = (e: Entry) => (thumbExts.has(extOf(e.n)) && L.icon >= 52 ? Math.min(L.icon + 8, Math.round(L.icon * 1.15)) : L.icon);
 
-  // Keyboard actions that live on the list itself.
   function onKeyCapture(e: KeyboardEvent) {
     if (tab.renaming) return;
     const ctrl = e.ctrlKey || e.metaKey;
     if (ctrl && !e.shiftKey && e.key.toLowerCase() === "c") { e.preventDefault(); copySelection(tab, false); }
-    else if (ctrl && e.key.toLowerCase() === "x") { e.preventDefault(); copySelection(tab, true); }
-    else if (ctrl && e.key.toLowerCase() === "v") { e.preventDefault(); paste(tab); }
+    else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "x") { e.preventDefault(); copySelection(tab, true); }
+    else if (ctrl && !e.shiftKey && e.key.toLowerCase() === "v") { e.preventDefault(); paste(tab); }
     else if (e.key === "Delete") { e.preventDefault(); deleteSelection(tab, e.shiftKey); }
     else if (e.key === "F2") { e.preventDefault(); startRename(tab); }
     else if ((e.shiftKey && e.key === "F10") || e.key === "ContextMenu") {
@@ -356,15 +485,27 @@
       const i = indexOfKey(tab.focus);
       const el = scroller?.querySelector<HTMLElement>(`[data-index="${i}"]`);
       const r = el?.getBoundingClientRect() ?? scroller!.getBoundingClientRect();
-      const entry = items[i];
+      const entry = model.order[i];
       if (entry && tab.selected.size) showMenu(r.left + 40, r.top + r.height / 2, itemMenu(tab, entry));
       else showMenu(r.left + 40, r.top + 20, backgroundMenu(tab));
     } else onKey(e);
   }
 </script>
 
-<div class="view" class:grid>
-  {#if !grid}
+{#snippet renameBox(entry: Entry, cls = "")}
+  <input
+    class="rename {cls}"
+    data-dir={entry.d ? "1" : "0"}
+    use:renameMount={entry.n}
+    onkeydown={(e) => renameKey(e, entry)}
+    onblur={(e) => commitRename(tab, entry, e.currentTarget.value)}
+    onpointerdown={(e) => e.stopPropagation()}
+    spellcheck="false"
+  />
+{/snippet}
+
+<div class="view v-{view}">
+  {#if details}
     <div class="header" role="row">
       <button class="h name" onclick={() => setSort("name")}>
         Name {#if sortIcon("name")}{@const I = sortIcon("name")}<I size={12} />{/if}
@@ -399,73 +540,100 @@
     bind:clientHeight={viewH}
     bind:clientWidth={viewW}
     onscroll={onScroll}
+    onwheel={onWheel}
     onkeydown={onKeyCapture}
     onpointerdown={onBackgroundPointerDown}
     oncontextmenu={onBackgroundContext}
     data-drop-path={tab.search || tab.virtual ? undefined : tab.path}
   >
-    <div class="space" style:height="{contentH}px">
-      <div
-        class="window"
-        style:transform="translateY({pad + firstLine * lineH}px)"
-        style:grid-template-columns={grid ? `repeat(${cols}, ${tileW}px)` : undefined}
-      >
-        {#each slice as entry, j (entryKey(entry))}
-          {@const i = firstLine * cols + j}
-          {@const key = entryKey(entry)}
-          {@const path = entryPath(tab, entry)}
-          {@const sel = tab.selected.has(key)}
-          <div
-            class="item"
-            class:sel
-            class:focus={tab.focus === key}
-            class:hidden={entry.a & ATTR.hidden}
-            class:cut={isCut(path)}
-            style:height="{lineH}px"
-            role="option"
-            tabindex="-1"
-            aria-selected={sel}
-            data-index={i}
-            data-drop-path={entry.d ? path : undefined}
-            onpointerdown={(e) => onItemPointerDown(e, entry, i)}
-            ondblclick={() => tab.renaming !== key && openEntry(tab, entry)}
-            onauxclick={(e) => onItemAux(e, entry)}
-            onmousedown={(e) => e.button === 1 && e.preventDefault()}
-            oncontextmenu={(e) => onItemContext(e, entry)}
-            title={grid ? entry.n : undefined}
-          >
-            {#if grid}
-              <div class="tile-icon">
-                <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={Math.round(settings.gridSize * (thumbExts.has(extOf(entry.n)) ? 0.8 : 0.6))} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
-              </div>
-              {#if tab.renaming === key}
-                <input class="rename tile-rename" data-dir={entry.d ? "1" : "0"} use:renameMount={entry.n} onkeydown={(e) => renameKey(e, entry)} onblur={(e) => commitRename(tab, entry, e.currentTarget.value)} onpointerdown={(e) => e.stopPropagation()} spellcheck="false" />
-              {:else}
-                <div class="tile-name">{settings.showExtensions || entry.d ? entry.n : stem(entry.n)}</div>
-              {/if}
-            {:else}
-              <div class="c name">
-                <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={settings.density === "compact" ? 16 : 18} link={!!(entry.a & ATTR.link)} />
-                {#if tab.renaming === key}
-                  <input class="rename" data-dir={entry.d ? "1" : "0"} use:renameMount={entry.n} onkeydown={(e) => renameKey(e, entry)} onblur={(e) => commitRename(tab, entry, e.currentTarget.value)} onpointerdown={(e) => e.stopPropagation()} spellcheck="false" />
+    <div class="space" style:height="{model.height}px">
+      {#each visibleLines as ln (ln.y)}
+        {#if ln.kind === "h"}
+          {@const g = ln.g}
+          <div class="ghead" style:top="{ln.y}px" style:height="{ln.h}px">
+            <button class="gbtn" onclick={() => toggleGroup(g)} ondblclick={() => selectGroup(g)} title="Click to fold · double-click to select the group">
+              <span class="chev" class:open={!collapsed.has(g.key)}><ChevronRight size={14} /></span>
+              <span class="glabel">{g.label}</span>
+              <span class="gcount">{g.items.length.toLocaleString()}</span>
+            </button>
+            <span class="grule"></span>
+          </div>
+        {:else}
+          <div class="line" style:top="{ln.y}px" style:height="{ln.h}px">
+            {#each ln.idx as di (entryKey(model.order[di]))}
+              {@const entry = model.order[di]}
+              {@const key = entryKey(entry)}
+              {@const path = entryPath(tab, entry)}
+              {@const sel = tab.selected.has(key)}
+              {@const renaming = tab.renaming === key}
+              <div
+                class="item {L.shape}"
+                class:sel
+                class:focus={tab.focus === key}
+                class:hidden={entry.a & ATTR.hidden}
+                class:cut={isCut(path)}
+                style:width={L.itemW ? `${L.itemW}px` : undefined}
+                role="option"
+                tabindex="-1"
+                aria-selected={sel}
+                data-index={di}
+                data-drop-path={entry.d ? path : undefined}
+                onpointerdown={(e) => onItemPointerDown(e, entry, di)}
+                ondblclick={() => !renaming && openEntry(tab, entry)}
+                onauxclick={(e) => onItemAux(e, entry)}
+                onmousedown={(e) => e.button === 1 && e.preventDefault()}
+                oncontextmenu={(e) => onItemContext(e, entry)}
+                title={L.shape === "tile" ? entry.n : undefined}
+              >
+                {#if L.shape === "tile"}
+                  <div class="tile-icon" style:height="{L.icon + 8}px">
+                    <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={tileIcon(entry)} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                  </div>
+                  {#if renaming}{@render renameBox(entry, "tile-rename")}{:else}<div class="tile-name">{label(entry)}</div>{/if}
+                {:else if L.shape === "tileWide"}
+                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                  <div class="stack">
+                    {#if renaming}{@render renameBox(entry)}{:else}<span class="t1">{label(entry)}</span>{/if}
+                    <span class="t2">{typeName(entry)}</span>
+                    <span class="t2 num">{entry.d ? date(entry.m) : fmtSize(entry.s)}</span>
+                  </div>
+                {:else if view === "content"}
+                  <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} thumb={!(entry.a & ATTR.cloud)} link={!!(entry.a & ATTR.link)} />
+                  <div class="stack">
+                    {#if renaming}{@render renameBox(entry)}{:else}<span class="t1">{label(entry)}{#if entry.a & ATTR.cloud}<span class="cloud" title="Online-only"><Cloud size={12} /></span>{/if}</span>{/if}
+                    <span class="t2">{peeks.get(path) || entry.p || typeName(entry)}</span>
+                  </div>
+                  <div class="content-meta num">
+                    <span>{date(entry.m)}</span>
+                    <span>{entry.d ? typeName(entry) : fmtSize(entry.s)}</span>
+                  </div>
                 {:else}
-                  <span class="label">{settings.showExtensions || entry.d ? entry.n : stem(entry.n)}</span>
-                  {#if entry.a & ATTR.cloud}<span class="cloud" title="Online-only: stored in the cloud until you open it"><Cloud size={13} /></span>{/if}
-                  {#if entry.r === "New"}<span class="pill">New</span>{/if}
-                  {#if entry.p}<span class="where">{entry.p}</span>{/if}
+                  <div class="c name">
+                    <FileIcon name={entry.n} dir={entry.d} {path} modified={entry.m} size={L.icon} link={!!(entry.a & ATTR.link)} />
+                    {#if renaming}
+                      {@render renameBox(entry)}
+                    {:else}
+                      <span class="label">{label(entry)}</span>
+                      {#if entry.r === "New"}<span class="pill">New</span>{/if}
+                      {#if entry.a & ATTR.cloud}<span class="cloud" title="Online-only: stored in the cloud until you open it"><Cloud size={13} /></span>{/if}
+                      {#if details && entry.p}<span class="where">{entry.p}</span>{/if}
+                    {/if}
+                  </div>
+                  {#if details}
+                    {#if showModified}
+                      <div class="c muted num" style:width="{widths.modified}px" title={entry.r && tab.path === "quill:foryou" ? entry.r : undefined}>
+                        {tab.path === "quill:foryou" ? entry.r : tab.path === "quill:recent" ? ago(entry.t ?? entry.m) : date(entry.m)}
+                      </div>
+                    {/if}
+                    {#if showType}<div class="c muted" style:width="{widths.type}px">{typeName(entry)}</div>{/if}
+                    <div class="c muted num right" style:width="{widths.size}px">{entry.d ? "" : fmtSize(entry.s)}</div>
+                  {/if}
                 {/if}
               </div>
-              {#if showModified}
-                <div class="c muted num" style:width="{widths.modified}px" title={entry.r && tab.path === "quill:foryou" ? entry.r : undefined}>
-                  {tab.path === "quill:foryou" ? entry.r : tab.path === "quill:recent" ? ago(entry.t ?? entry.m) : date(entry.m)}
-                </div>
-              {/if}
-              {#if showType}<div class="c muted" style:width="{widths.type}px">{typeName(entry)}</div>{/if}
-              <div class="c muted num right" style:width="{widths.size}px">{entry.d ? "" : fmtSize(entry.s)}</div>
-            {/if}
+            {/each}
           </div>
-        {/each}
-      </div>
+        {/if}
+      {/each}
     </div>
 
     {#if band}
@@ -510,7 +678,7 @@
         {:else}
           <FolderOpen size={28} />
           <p class="big">This folder is empty</p>
-          <p class="muted">Drop files here, or press Ctrl+Shift+N to make a new folder.</p>
+          <p class="muted">Drop files here, or use the + button to make something new.</p>
         {/if}
       </div>
     {/if}
@@ -589,26 +757,75 @@
   .space {
     position: relative;
   }
-  .window {
+  .line {
     position: absolute;
-    left: 0;
-    right: 0;
-    top: 0;
-    padding: 0 8px;
-    will-change: transform;
-  }
-  .grid .window {
-    display: grid;
-    gap: 0;
-    padding: 0 8px;
+    left: 8px;
+    right: 8px;
+    display: flex;
   }
 
+  /* group headers */
+  .ghead {
+    position: absolute;
+    left: 8px;
+    right: 8px;
+    display: flex;
+    align-items: center;
+    gap: 10px;
+    padding: 0 4px;
+  }
+  .gbtn {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+    height: 26px;
+    padding: 0 8px 0 4px;
+    border-radius: 6px;
+    color: var(--ink);
+    font-weight: 600;
+    flex: none;
+  }
+  .gbtn:hover {
+    background: var(--sel);
+  }
+  .chev {
+    display: grid;
+    transition: transform 0.15s var(--ease);
+  }
+  .chev.open {
+    transform: rotate(90deg);
+  }
+  .glabel {
+    font-size: var(--t-md);
+  }
+  .gcount {
+    font-size: var(--t-xs);
+    font-weight: 600;
+    color: var(--text-3);
+  }
+  .grule {
+    flex: 1;
+    height: 1px;
+    background: var(--line);
+  }
+
+  /* every item */
   .item {
     position: relative;
     display: flex;
     align-items: center;
     border-radius: var(--r-md);
     color: var(--text);
+    flex: none;
+    height: 100%;
+    min-width: 0;
+  }
+  .item.row {
+    flex: 1 1 auto;
+  }
+  .v-small .item.row,
+  .v-list .item.row {
+    flex: none;
   }
   .item:hover {
     background: var(--hover);
@@ -630,7 +847,7 @@
     border-radius: 2px;
     background: var(--ink);
   }
-  .grid .item.sel::before {
+  .item.tile.sel::before {
     left: 50%;
     top: auto;
     bottom: 3px;
@@ -650,6 +867,7 @@
     box-shadow: inset 0 0 0 1.5px var(--ink);
   }
 
+  /* details / small icons / list rows */
   .c {
     padding: 0 10px;
     white-space: nowrap;
@@ -665,7 +883,11 @@
     align-items: center;
     gap: 10px;
     font-size: var(--t-md);
-    padding-left: 10px;
+  }
+  .v-small .c.name,
+  .v-list .c.name {
+    gap: 8px;
+    padding-left: 8px;
   }
   .c.right {
     text-align: right;
@@ -674,10 +896,13 @@
     overflow: hidden;
     text-overflow: ellipsis;
   }
-  .cloud {
-    display: grid;
-    flex: none;
+  .where {
     color: var(--text-3);
+    font-size: var(--t-sm);
+    overflow: hidden;
+    text-overflow: ellipsis;
+    flex-shrink: 10;
+    min-width: 0;
   }
   .pill {
     flex: none;
@@ -689,42 +914,94 @@
     font-weight: 700;
     line-height: 16px;
   }
-  .where {
+  .cloud {
+    display: inline-grid;
+    flex: none;
     color: var(--text-3);
-    font-size: var(--t-sm);
-    overflow: hidden;
-    text-overflow: ellipsis;
-    flex-shrink: 10;
-    min-width: 0;
+    margin-left: 4px;
+    vertical-align: -2px;
   }
 
-  /* grid tiles */
-  .grid .item {
+  /* icon tiles */
+  .item.tile {
     flex-direction: column;
     justify-content: flex-start;
-    padding: 8px 6px 6px;
-    margin: 0 4px;
-    gap: 6px;
+    padding: 6px;
+    gap: 4px;
   }
   .tile-icon {
-    flex: 1;
     display: grid;
     place-items: center;
-    min-height: 0;
     width: 100%;
+    flex: none;
   }
   .tile-name {
     width: 100%;
     text-align: center;
     font-size: var(--t-sm);
     line-height: 16px;
-    height: 32px;
+    max-height: 32px;
     overflow: hidden;
     display: -webkit-box;
     -webkit-line-clamp: 2;
     line-clamp: 2;
     -webkit-box-orient: vertical;
     word-break: break-word;
+  }
+  .v-xl .tile-name,
+  .v-large .tile-name {
+    font-size: var(--t-md);
+    line-height: 18px;
+    max-height: 36px;
+  }
+
+  /* tiles and content */
+  .item.tileWide {
+    gap: 12px;
+    padding: 0 12px;
+  }
+  .stack {
+    display: flex;
+    flex-direction: column;
+    min-width: 0;
+    flex: 1;
+    gap: 1px;
+  }
+  .t1 {
+    font-weight: 600;
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .t2 {
+    color: var(--text-2);
+    font-size: var(--t-sm);
+    white-space: nowrap;
+    overflow: hidden;
+    text-overflow: ellipsis;
+  }
+  .v-content .item {
+    gap: 14px;
+    padding: 0 14px;
+  }
+  .v-content .line + .line .item::after {
+    content: "";
+    position: absolute;
+    left: 14px;
+    right: 14px;
+    top: 0;
+    height: 1px;
+    background: var(--line);
+  }
+  .content-meta {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-end;
+    gap: 2px;
+    color: var(--text-2);
+    font-size: var(--t-sm);
+    flex: none;
+    min-width: 120px;
   }
 
   .rename {
@@ -740,7 +1017,7 @@
     user-select: text;
     -webkit-user-select: text;
   }
-  .tile-rename {
+  .rename.tile-rename {
     margin: 0;
     width: 100%;
     flex: none;

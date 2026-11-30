@@ -528,7 +528,13 @@ pub fn create(dir: &str, name: &str, folder: bool) -> Result<String, String> {
     if folder {
         fs::create_dir(&target).map_err(|e| pretty_io(&e))?;
     } else {
-        fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| pretty_io(&e))?;
+        let ext = target.extension().map(|e| e.to_string_lossy().into_owned()).unwrap_or_default();
+        let mut f = fs::OpenOptions::new().write(true).create_new(true).open(&target).map_err(|e| pretty_io(&e))?;
+        let body = crate::newfile::contents(&ext);
+        if !body.is_empty() {
+            use std::io::Write;
+            f.write_all(&body).map_err(|e| pretty_io(&e))?;
+        }
     }
     Ok(target.to_string_lossy().into_owned())
 }

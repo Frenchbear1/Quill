@@ -330,6 +330,27 @@ impl Index {
         })
     }
 
+    /// The first words of each indexed document (for the Content view).
+    pub fn peek(&self, paths: &[String]) -> Result<Vec<(String, String)>, String> {
+        self.with_reader(|c| {
+            let mut st = c
+                .prepare_cached(
+                    "SELECT substr(f.body, 1, 400) FROM docs d JOIN parts p ON p.doc = d.id JOIN fts f ON f.rowid = p.id
+                     WHERE d.lpath = ?1 ORDER BY p.page LIMIT 1",
+                )
+                .map_err(|e| e.to_string())?;
+            Ok(paths
+                .iter()
+                .take(200)
+                .filter_map(|p| {
+                    let body: String = st.query_row(params![lower(p)], |r| r.get(0)).ok()?;
+                    let t = body.split_whitespace().collect::<Vec<_>>().join(" ");
+                    (!t.is_empty()).then(|| (p.clone(), t.chars().take(220).collect()))
+                })
+                .collect())
+        })
+    }
+
     pub fn search(&self, q: &Query) -> Result<SearchResult, String> {
         let t0 = Instant::now();
         let plan = build_match(q)?;

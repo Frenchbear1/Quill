@@ -1,13 +1,14 @@
 <script lang="ts">
   import {
-    ArrowLeft, ArrowRight, ArrowUp, RotateCw, Search, X, LayoutGrid, List, PanelRight, Settings2,
-    ArrowDownUp, FolderPlus, LoaderCircle, SquareTerminal, FileSearch, SlidersHorizontal,
+    ArrowLeft, ArrowRight, ArrowUp, RotateCw, Search, X, PanelRight, Settings2,
+    ArrowDownUp, Plus, LoaderCircle, SquareTerminal, FileSearch, SlidersHorizontal,
   } from "@lucide/svelte";
   import { toggleTerminal } from "../term/terms.svelte";
   import { dirname } from "../fmt";
   import { saveSettings, settings, ui, type Tab } from "../store.svelte";
   import AddressBar from "./AddressBar.svelte";
-  import { createItem, goUp, setSort, setView, showMenu, togglePreview } from "../actions";
+  import { goUp, newItems, setSort, showMenu, togglePreview } from "../actions";
+  import ViewButton from "./ViewButton.svelte";
   import { tick } from "svelte";
 
   let { tab }: { tab: Tab } = $props();
@@ -92,6 +93,11 @@
     if (tab.search) tab.exitSearch();
     tab.filter = "";
     searchInput?.focus();
+  }
+
+  function newMenu(e: MouseEvent) {
+    const r = (e.currentTarget as HTMLElement).getBoundingClientRect();
+    showMenu(r.left, r.bottom + 4, newItems(tab));
   }
 
   function sortMenu(e: MouseEvent) {
@@ -213,18 +219,11 @@
   </div>
 
   <div class="views">
-    <button class="icon-btn spare" title="New folder (Ctrl+Shift+N)" aria-label="New folder" onclick={() => createItem(tab, true)}>
-      <FolderPlus size={16} />
+    <button class="icon-btn new" title="New folder or document" aria-label="New" disabled={!!tab.virtual} onclick={newMenu}>
+      <Plus size={17} />
     </button>
     <button class="icon-btn spare" title="Sort" aria-label="Sort" onclick={sortMenu}><ArrowDownUp size={16} /></button>
-    <div class="seg" role="radiogroup" aria-label="View">
-      <button class="icon-btn" class:on={settings.view === "details"} title="Details (Ctrl+Shift+6)" aria-label="Details view" onclick={() => setView("details")}>
-        <List size={16} />
-      </button>
-      <button class="icon-btn" class:on={settings.view === "grid"} title="Grid (Ctrl+Shift+2)" aria-label="Grid view" onclick={() => setView("grid")}>
-        <LayoutGrid size={15} />
-      </button>
-    </div>
+    <ViewButton {tab} />
     <button class="icon-btn" class:on={settings.preview && !(ui.terminalOpen && ui.rightView === "terminal")} title="Preview pane (Alt+P)" aria-label="Preview pane" onclick={togglePreview}>
       <PanelRight size={16} />
     </button>
@@ -254,14 +253,6 @@
     align-items: center;
     gap: 2px;
     flex: none;
-  }
-  .seg {
-    display: flex;
-    gap: 2px;
-    padding: 0 4px;
-    margin: 0 2px;
-    border-left: 1px solid var(--line);
-    border-right: 1px solid var(--line);
   }
   .search {
     position: relative;
@@ -467,9 +458,6 @@
     }
   }
   @container (max-width: 700px) {
-    .seg {
-      display: none;
-    }
     .search,
     .search.active {
       width: 150px;

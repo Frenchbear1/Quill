@@ -236,6 +236,7 @@ export const api = {
   launchPaths: () => invoke<string[]>("launch_paths"),
   defaultAppStatus: () => invoke<{ supported: boolean; enabled: boolean }>("default_app_status"),
   setDefaultApp: (enable: boolean) => invoke<void>("set_default_app", { enable }),
+  indexPeek: (paths: string[]) => invoke<[string, string][]>("index_peek", { paths }),
   contentSnippets: (query: ContentQuery, rids: number[]) =>
     invoke<[number, string][]>("content_snippets", { query, rids }),
 };

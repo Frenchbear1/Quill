@@ -16,7 +16,8 @@ export const sys: SysInfo = $state({
 // ---------------------------------------------------------------- settings
 
 export type Theme = "system" | "light" | "dark";
-export type ViewMode = "details" | "grid";
+export type { ViewMode, GroupBy } from "./views";
+import type { GroupBy, ViewMode } from "./views";
 export type Density = "compact" | "comfortable";
 
 export type Settings = {
@@ -24,6 +25,7 @@ export type Settings = {
   accent: string; // "system" or a hex colour
   density: Density;
   view: ViewMode;
+  group: GroupBy;
   sort: SortKey;
   desc: boolean;
   foldersFirst: boolean;
@@ -74,6 +76,7 @@ const defaults: Settings = {
   accent: "system",
   density: "comfortable",
   view: "details",
+  group: "none",
   sort: "name",
   desc: false,
   foldersFirst: true,
@@ -103,6 +106,7 @@ const defaults: Settings = {
 function loadSettings(): Settings {
   try {
     const saved = JSON.parse(localStorage.getItem("quill.settings") ?? "{}");
+    if (saved.view === "grid") saved.view = "medium"; // from 0.3
     return { ...defaults, ...saved, term: { ...defaults.term, ...(saved.term ?? {}) } };
   } catch {
     return { ...defaults };
@@ -126,6 +130,64 @@ export function listOpts(): ListOpts {
     foldersFirst: settings.foldersFirst,
     showHidden: settings.showHidden,
   };
+}
+
+// ---------------------------------------------------------------- per-folder views
+
+type FolderView = { view?: ViewMode; group?: GroupBy; t: number };
+
+function loadFolderViews(): Record<string, FolderView> {
+  try {
+    return JSON.parse(localStorage.getItem("quill.folderViews") ?? "{}");
+  } catch {
+    return {};
+  }
+}
+
+/** Each folder remembers its own view and grouping, like Explorer. */
+export const folderViews: Record<string, FolderView> = $state(loadFolderViews());
+
+const fkey = (path: string) => path.toLowerCase().replace(/[\\/]+$/, "");
+
+export function viewFor(path: string): ViewMode {
+  return folderViews[fkey(path)]?.view ?? settings.view;
+}
+
+export function groupFor(path: string): GroupBy {
+  const g = folderViews[fkey(path)]?.group;
+  if (g) return g;
+  // Like Explorer, Downloads starts out grouped by date.
+  const dl = nav.places.find((p) => p.id === "downloads")?.path;
+  if (dl && fkey(dl) === fkey(path)) return "modified";
+  return settings.group;
+}
+
+export function rememberView(path: string, patch: { view?: ViewMode; group?: GroupBy }) {
+  const k = fkey(path);
+  folderViews[k] = { ...folderViews[k], ...patch, t: Date.now() };
+  const keys = Object.keys(folderViews);
+  if (keys.length > 3000) {
+    keys.sort((a, b) => folderViews[a].t - folderViews[b].t);
+    for (const old of keys.slice(0, keys.length - 2500)) delete folderViews[old];
+  }
+  try {
+    localStorage.setItem("quill.folderViews", JSON.stringify($state.snapshot(folderViews)));
+  } catch {
+    /* ignore */
+  }
+}
+
+/** "Use this view everywhere": make it the default and forget per-folder choices. */
+export function applyViewEverywhere(view: ViewMode, group: GroupBy) {
+  settings.view = view;
+  settings.group = group;
+  for (const k of Object.keys(folderViews)) delete folderViews[k];
+  try {
+    localStorage.setItem("quill.folderViews", "{}");
+  } catch {
+    /* ignore */
+  }
+  saveSettings();
 }
 
 // ---------------------------------------------------------------- places

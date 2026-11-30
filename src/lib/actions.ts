@@ -1,17 +1,19 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2, EyeOff,
+  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, FileText, NotebookPen, FileType, Sheet, Presentation,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
 import { executableExts, previewKind } from "./filetypes";
 import { basename, count, dirname, driveOf, join } from "./fmt";
 import {
   activeTab, app, closeEditor, conflictDialog, confirmDialog, editor, entryKey, entryPath, FORYOU, jobs, nav,
-  openEditor, openTab, pushUndo, RECENT, refreshAll, saveSettings, settings, toast, ui, undo, type MenuItem, type Tab,
+  groupFor, openEditor, openTab, pushUndo, RECENT, refreshAll, rememberView, saveSettings, settings, toast, ui, undo,
+  viewFor, type MenuItem, type Tab,
 } from "./store.svelte";
 import { pluginMenuItems } from "./plugins.svelte";
 import { newTerminal } from "./term/terms.svelte";
+import { GROUPS, VIEWS, type GroupBy, type ViewMode } from "./views";
 
 // ---------------------------------------------------------------- opening
 
@@ -251,10 +253,44 @@ export async function commitRename(tab: Tab, e: Entry, name: string) {
   }
 }
 
-export async function createItem(tab: Tab, folder: boolean) {
+const newIcons: Record<string, typeof FolderPlus> = {
+  folder: FolderPlus, txt: FileText, md: NotebookPen, docx: FileType, xlsx: Sheet, pptx: Presentation,
+};
+
+/** The New menu (the + button and right-click → New). */
+export function newItems(tab: Tab): MenuItem[] {
+  return [
+    ...NEW_KINDS.flatMap((k, i): MenuItem[] => [
+      ...(i === 1 ? ["-" as const] : []),
+      { label: k.label, icon: newIcons[k.id], shortcut: k.id === "folder" ? "Ctrl+Shift+N" : undefined, run: () => createItem(tab, k.id) },
+    ]),
+  ];
+}
+
+/** New-item kinds offered by the + button and the right-click menu. */
+export const NEW_KINDS = [
+  { id: "folder", label: "Folder", name: "New folder" },
+  { id: "txt", label: "Text document", name: "New text document.txt" },
+  { id: "md", label: "Markdown document", name: "New document.md" },
+  { id: "docx", label: "Word document", name: "New Microsoft Word Document.docx" },
+  { id: "xlsx", label: "Excel workbook", name: "New Microsoft Excel Worksheet.xlsx" },
+  { id: "pptx", label: "PowerPoint presentation", name: "New Microsoft PowerPoint Presentation.pptx" },
+] as const;
+export type NewKind = (typeof NEW_KINDS)[number]["id"];
+
+export async function createItem(tab: Tab, folder: boolean | NewKind) {
   if (tab.search) tab.exitSearch();
+  if (tab.virtual) {
+    toast("Open a folder first, then make something new there.");
+    return;
+  }
+  const kind: NewKind = folder === true ? "folder" : folder === false ? "txt" : folder;
+  const spec = NEW_KINDS.find((k) => k.id === kind)!;
+  folder = kind === "folder";
   try {
-    const path = await api.create(tab.path, folder ? "New folder" : "New text document.txt", folder);
+    // Office files start empty (0 bytes), the way Explorer makes them; Word,
+    // Excel and PowerPoint open those as new documents.
+    const path = await api.create(tab.path, spec.name, folder);
     pushUndo(folder ? "new folder" : "new file", async () => api.delete([path], false));
     await tab.load(true);
     const name = basename(path);
@@ -309,9 +345,20 @@ export async function nativeMenu(paths: string[], extended = false) {
   }
 }
 
-export function setView(v: "details" | "grid") {
-  settings.view = v;
-  saveSettings();
+/** Change the view of the folder you're in (remembered for that folder). */
+export function setView(v: ViewMode) {
+  rememberView(activeTab().path, { view: v });
+}
+
+export function setGroup(g: GroupBy) {
+  rememberView(activeTab().path, { group: g });
+}
+
+/** Step through the views, like Ctrl + mouse wheel in Explorer. */
+export function stepView(delta: number) {
+  const cur = VIEWS.findIndex((v) => v.id === viewFor(activeTab().path));
+  const next = Math.max(0, Math.min(VIEWS.length - 1, cur + delta));
+  if (next !== cur) setView(VIEWS[next].id);
 }
 
 export function setSort(key: typeof settings.sort) {
@@ -467,23 +514,31 @@ export function backgroundMenu(tab: Tab): MenuItem[] {
   const items: MenuItem[] = [
     {
       label: "View",
-      icon: settings.view === "grid" ? LayoutGrid : List,
+      icon: viewFor(tab.path) === "details" ? List : LayoutGrid,
       submenu: [
-        { label: "Details", icon: List, checked: settings.view === "details", shortcut: "Ctrl+Shift+6", run: () => setView("details") },
-        { label: "Grid", icon: LayoutGrid, checked: settings.view === "grid", shortcut: "Ctrl+Shift+2", run: () => setView("grid") },
+        ...VIEWS.map((v, i) => ({
+          label: v.label,
+          checked: viewFor(tab.path) === v.id,
+          shortcut: `Ctrl+Shift+${i + 1}`,
+          run: () => setView(v.id),
+        })),
         "-",
         { label: "Hidden items", checked: settings.showHidden, shortcut: "Ctrl+H", run: toggleHidden },
         { label: "Preview pane", checked: settings.preview, shortcut: "Alt+P", run: togglePreview },
       ],
     },
     { label: "Sort by", icon: ArrowDownUp, submenu: sortItems() },
+    {
+      label: "Group by",
+      icon: Rows3,
+      submenu: GROUPS.map((g) => ({ label: g.label, checked: groupFor(tab.path) === g.id, run: () => setGroup(g.id) })),
+    },
     { label: "Refresh", icon: RefreshCw, shortcut: "F5", run: () => tab.load() },
     "-",
     { label: "Paste", icon: ClipboardPaste, shortcut: "Ctrl+V", run: () => paste(tab) },
     { label: "Undo", shortcut: "Ctrl+Z", run: () => undo() },
     "-",
-    { label: "New folder", icon: FolderPlus, shortcut: "Ctrl+Shift+N", run: () => createItem(tab, true) },
-    { label: "New text document", icon: FilePlus2, run: () => createItem(tab, false) },
+    { label: "New", icon: FilePlus2, submenu: newItems(tab) },
     "-",
     { label: "Select all", shortcut: "Ctrl+A", run: () => selectAll(tab) },
     { label: "Open in terminal", icon: SquareTerminal, shortcut: "Ctrl+`", run: () => terminalHere(tab) },

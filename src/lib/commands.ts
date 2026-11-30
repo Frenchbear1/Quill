@@ -2,13 +2,14 @@
 // palette both read from this list.
 
 import {
-  copyAsPath, createItem, goUp, invertSelection, selectAll, setView, terminalHere, toggleHidden, togglePin,
+  copyAsPath, createItem, goUp, invertSelection, selectAll, setGroup, setView, terminalHere, toggleHidden, togglePin,
   togglePreview,
 } from "./actions";
 import {
   activeTab, app, closeTab, FORYOU, HOME, openTab, persistTabs, RECENT, reopenClosedTab, settings, sys, ui, undo,
 } from "./store.svelte";
 import { runPreset, toggleTerminal } from "./term/terms.svelte";
+import { GROUPS, VIEWS } from "./views";
 
 export type Command = {
   id: string;
@@ -52,8 +53,16 @@ export function commands(): Command[] {
     { id: "copy.path", title: "Copy as path", shortcut: "Ctrl+Shift+C", keys: ["ctrl+shift+c"], run: () => copyAsPath(tab) },
     { id: "view.hidden", title: "Show or hide hidden items", shortcut: "Ctrl+H", keys: ["ctrl+h"], global: true, run: toggleHidden },
     { id: "view.preview", title: "Show or hide the preview pane", shortcut: "Alt+P", keys: ["alt+p"], global: true, run: togglePreview },
-    { id: "view.details", title: "Details view", shortcut: "Ctrl+Shift+6", keys: ["ctrl+shift+6", "ctrl+shift+^"], global: true, run: () => setView("details") },
-    { id: "view.grid", title: "Grid view", shortcut: "Ctrl+Shift+2", keys: ["ctrl+shift+2", "ctrl+shift+@"], global: true, run: () => setView("grid") },
+    // Explorer's view shortcuts (shifted digits are listed too, for keyboards that report them)
+    ...VIEWS.map((v, i) => ({
+      id: `view.${v.id}`,
+      title: `${v.label} view`,
+      shortcut: `Ctrl+Shift+${i + 1}`,
+      keys: [`ctrl+shift+${i + 1}`, `ctrl+shift+${"!@#$%^&*"[i]}`],
+      global: true,
+      run: () => setView(v.id),
+    })),
+    ...GROUPS.map((g) => ({ id: `group.${g.id}`, title: g.id === "none" ? "Don't group" : `Group by ${g.label.toLowerCase()}`, run: () => setGroup(g.id) })),
     { id: "props", title: "Properties", shortcut: "Alt+Enter", keys: ["alt+enter"], run: () => (ui.properties = tab.selectedPaths().length ? tab.selectedPaths() : [tab.path]) },
     { id: "terminal", title: "Show or hide the terminal", shortcut: "Ctrl+`", keys: ["ctrl+`"], global: true, run: toggleTerminal },
     { id: "terminal.new", title: "New terminal here", shortcut: "Ctrl+Shift+`", keys: ["ctrl+shift+`", "ctrl+shift+~"], global: true, run: () => terminalHere(tab) },
