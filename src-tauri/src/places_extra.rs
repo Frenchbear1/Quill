@@ -98,15 +98,18 @@ pub fn icloud_drive() -> Option<PathBuf> {
 }
 
 pub fn icloud_photos() -> Option<PathBuf> {
-    let pics = dirs::picture_dir()?;
-    for sub in ["iCloud Photos/Photos", "iCloud Photos"] {
-        let p = pics.join(sub);
-        if p.is_dir() {
-            return Some(p);
-        }
+    // iCloud for Windows has used several spots over the years: "iCloudPhotos" in your
+    // user folder (current app), and "iCloud Photos" in Pictures or the user folder.
+    let home = dirs::home_dir()?;
+    let mut tries = vec![home.join("iCloudPhotos").join("Photos"), home.join("iCloudPhotos")];
+    if let Some(pics) = dirs::picture_dir() {
+        tries.push(pics.join("iCloud Photos").join("Photos"));
+        tries.push(pics.join("iCloud Photos"));
+        tries.push(pics.join("iCloudPhotos"));
     }
-    let p = dirs::home_dir()?.join("iCloud Photos");
-    p.is_dir().then_some(p)
+    tries.push(home.join("iCloud Photos").join("Photos"));
+    tries.push(home.join("iCloud Photos"));
+    tries.into_iter().find(|p| p.is_dir())
 }
 
 // ------------------------------------------------------------------ Recycle Bin
