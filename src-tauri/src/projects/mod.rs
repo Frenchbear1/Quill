@@ -3,12 +3,16 @@
 //! no browser tab: git and gh run quietly only while you use it.
 
 pub mod auth;
+pub mod chat;
 pub mod editors;
+pub mod exclusions;
+pub mod upload;
 pub mod links;
 pub mod play;
 pub mod proc;
 pub mod scan;
 pub mod serve;
+pub mod share;
 pub mod sync;
 
 use serde::{Deserialize, Serialize};
@@ -59,9 +63,18 @@ fn streamline_json(name: &str) -> serde_json::Value {
     serde_json::Value::Null
 }
 
-/// Play setups saved in Streamline (from its ChatGPT fix flow), so they keep working here.
+/// Custom Play setups: Streamline's (from its ChatGPT fix flow) with Quill's own on top.
+/// A null in Quill's file means "reset this project's Play".
 pub fn custom_plays() -> serde_json::Value {
-    streamline_json("custom-plays.json")
+    let mut all = streamline_json("custom-plays.json").as_object().cloned().unwrap_or_default();
+    for (k, v) in chat::quill_setups() {
+        if v.is_null() {
+            all.remove(&k);
+        } else {
+            all.insert(k, v);
+        }
+    }
+    serde_json::Value::Object(all)
 }
 
 fn detect_root() -> String {

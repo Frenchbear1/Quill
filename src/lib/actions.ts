@@ -1,7 +1,7 @@
 import {
   ClipboardCopy, ClipboardPaste, Copy, ExternalLink, FilePlus2, FolderOpen, FolderPlus, Info, LayoutGrid,
   List, Pencil, Pin, PinOff, RefreshCw, Scissors, Shield, SquareMousePointer, SquareTerminal, Trash2,
-  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, RotateCcw, FolderGit2, FileText, NotebookPen, FileType, Sheet, Presentation,
+  ArrowDownUp, AppWindow, Columns2, EyeOff, Rows3, Palette, RotateCcw, FolderGit2, Upload, FileText, NotebookPen, FileType, Sheet, Presentation,
 } from "@lucide/svelte";
 import { api, appIconUrl, isWindows, nextId, type Entry, type Policy } from "./api";
 import { executableExts, previewKind } from "./filetypes";
@@ -554,6 +554,12 @@ export function itemMenu(tab: Tab, e: Entry): MenuItem[] {
   items.push("-");
   items.push(pinItems(sel.map((x) => ({ path: entryPath(tab, x), dir: x.d }))));
   items.push({ label: "Customize icon…", icon: Palette, run: () => (ui.looks = paths) });
+  if (proj.config?.root) {
+    const root = proj.config.root.toLowerCase().replace(/[\\/]+$/, "");
+    const inside = paths[0]?.toLowerCase().startsWith(root + (paths[0].includes("\\") ? "\\" : "/"));
+    const project = inside ? proj.config.root + paths[0].slice(root.length).split(/[\\/]/).slice(0, 2).join(paths[0].includes("\\") ? "\\" : "/") : null;
+    items.push({ label: "Upload to a GitHub project…", icon: Upload, run: () => (proj.dialog = { kind: "upload", path: project, items: paths }) });
+  }
   if (single && e.d) {
     items.push({ label: "Open in terminal", icon: SquareTerminal, run: () => terminalHere(tab, e) });
     if (isWindows) items.push({ label: "Open in Windows Terminal", icon: ExternalLink, run: () => externalTerminal(tab, e) });

@@ -30,6 +30,7 @@
   import Home from "./lib/components/Home.svelte";
   import ContentResults from "./lib/components/ContentResults.svelte";
   import ProjectsView from "./lib/components/ProjectsView.svelte";
+  import ProjectDialogs from "./lib/components/ProjectDialogs.svelte";
   import { isProjectsRoot, loadConfig as loadProjects, proj } from "./lib/projects/store.svelte";
 
   let ready = $state(false);
@@ -158,7 +159,7 @@
   }
 
   function onKeydown(e: KeyboardEvent) {
-    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties || ui.presetEdit || ui.looks) return;
+    if (dialogs.current || ui.settings || ui.bulkRename || ui.properties || ui.presetEdit || ui.looks || proj.dialog) return;
     if (ui.menu) return;
     const combo = comboOf(e);
     const typing = isTyping(e.target);
@@ -261,6 +262,7 @@
 {#if ui.bulkRename}<BulkRename paths={ui.bulkRename} />{/if}
 {#if ui.properties}<Properties paths={ui.properties} />{/if}
 {#if ui.looks}<LookDialog paths={ui.looks} />{/if}
+{#if proj.dialog}<ProjectDialogs />{/if}
 {#if ui.presetEdit}<PresetDialog draft={ui.presetEdit} />{/if}
 <Dialogs />
 <Toasts />

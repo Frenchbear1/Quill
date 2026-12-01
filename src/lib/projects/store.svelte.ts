@@ -3,7 +3,13 @@
 import { api } from "../api";
 import { toast } from "../store.svelte";
 import { closeSession, newTerminal, terms } from "../term/terms.svelte";
-import { papi, type Auth, type Config, type Editor, type Links, type Outcome, type Project } from "./api";
+import { papi, type Auth, type Config, type Editor, type Health, type Incoming, type Links, type Outcome, type Project } from "./api";
+
+export type Dialog =
+  | { kind: "add" }
+  | { kind: "upload"; path: string | null; items: string[] }
+  | { kind: "fix"; path: string | null }
+  | { kind: "share"; path: string };
 
 export const proj = $state({
   config: null as Config | null,
@@ -27,6 +33,11 @@ export const proj = $state({
     warning: string | null;
     error: string | null;
   },
+  health: { results: {}, ignored: [] } as Health,
+  check: null as null | { running: boolean; done: number; total: number; name: string; summary: string },
+  dialog: null as Dialog | null,
+  /** the project whose incoming changes are open, and what GitHub has */
+  open: null as null | { path: string; loading: boolean; data: Incoming | null; error: string },
   /** project path → terminal session id running it */
   running: {} as Record<string, number>,
   serving: [] as string[],
@@ -274,4 +285,121 @@ export function sorted(): Project[] {
   else if (proj.sort === "status") list.sort((a, b) => weight(b) - weight(a) || b.edited - a.edited);
   else list.sort((a, b) => b.edited - a.edited);
   return list;
+}
+
+// ------------------------------------------------------------ one project at a time
+
+/** Ask GitHub about one project only (no full scan), and show what it has. */
+export async function checkOne(p: Project) {
+  if (proj.open?.path === p.path && !proj.open.loading) {
+    proj.open = null;
+    return;
+  }
+  proj.open = { path: p.path, loading: true, data: null, error: "" };
+  try {
+    const data = await papi.incoming(p.path);
+    if (proj.open?.path === p.path) proj.open = { path: p.path, loading: false, data, error: "" };
+    const row = proj.list.find((x) => x.path === p.path);
+    if (row) {
+      row.behind = data.behind;
+      row.ahead = data.ahead;
+    }
+  } catch (e) {
+    if (proj.open?.path === p.path) proj.open = { path: p.path, loading: false, data: null, error: String(e) };
+  }
+}
+
+export async function getFile(p: Project, file: string) {
+  try {
+    await papi.getFile(p.path, file);
+    toast(`Got the GitHub version of ${file.split("/").pop()}`);
+    if (proj.open?.data) proj.open.data.files = proj.open.data.files.filter((f) => f[0] !== file);
+  } catch (e) {
+    toast(String(e), "error");
+  }
+}
+
+export async function pullOne(p: Project) {
+  const r = await retry(p.name);
+  if (r && proj.open?.path === p.path) {
+    proj.open = null;
+    checkOne(p);
+  }
+}
+
+// ------------------------------------------------------------ Play checks
+
+export async function loadHealth() {
+  proj.health = await papi.health().catch(() => ({ results: {}, ignored: [] }));
+}
+
+export function healthOf(p: Project) {
+  const r = proj.health.results[p.path];
+  if (!r) return null;
+  // A result for an older Play recipe says nothing about the current one.
+  if (r.label !== p.play.label || r.detail !== p.play.detail) return null;
+  return { ...r, ignored: proj.health.ignored.includes(p.path) };
+}
+
+export function failing() {
+  return proj.list.filter((p) => {
+    const h = healthOf(p);
+    return h && !h.ignored && (h.status === "fail" || h.status === "warn");
+  });
+}
+
+export async function checkAll(only?: Project[]) {
+  if (proj.check?.running) return;
+  const list = only ?? proj.list;
+  proj.check = { running: true, done: 0, total: list.length, name: "", summary: "" };
+  await papi.check(
+    list.map((p) => p.path),
+    (e) => {
+      const c = proj.check;
+      if (!c) return;
+      if (e.kind === "progress") {
+        c.done = e.done;
+        c.total = e.total;
+        c.name = e.name;
+      } else if (e.kind === "result") {
+        proj.health.results[e.result.path] = e.result;
+        c.done++;
+      } else {
+        c.running = false;
+        c.summary = e.cancelled
+          ? "Check stopped."
+          : `${e.ok} work${e.fail ? `, ${e.fail} failed` : ""}${e.warn ? `, ${e.warn} unsure` : ""}${e.skip ? `, ${e.skip} skipped` : ""}.`;
+      }
+    },
+  ).catch((e) => {
+    proj.check = null;
+    toast(String(e), "error");
+  });
+}
+
+export function cancelCheck() {
+  papi.cancelCheck().catch(() => {});
+}
+
+export async function ignoreFailure(p: Project, ignored: boolean) {
+  proj.health = await papi.ignore(p.path, ignored);
+}
+
+export async function resetPlay(p: Project) {
+  await papi.resetPlay(p.path).catch((e) => toast(String(e), "error"));
+  toast(`${p.name}'s Play is back to automatic`);
+  refresh();
+}
+
+/** Copy text and open ChatGPT in the browser. */
+export async function copyAndOpenChatGPT(text: string) {
+  try {
+    await navigator.clipboard.writeText(text);
+  } catch {
+    toast("Couldn't copy to the clipboard.", "error");
+    return false;
+  }
+  api.open("https://chatgpt.com/").catch(() => {});
+  toast("Prompt copied. Paste it into ChatGPT, then paste the reply back here.");
+  return true;
 }

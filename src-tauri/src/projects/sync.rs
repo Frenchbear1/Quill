@@ -234,7 +234,7 @@ fn safety_code(reason: &str) -> &'static str {
 }
 
 /// A reason to leave the project alone, or None when it's safe to update.
-fn local_safety(g: &G, folder: &Path, branch: &str) -> Result<Option<String>, String> {
+fn local_safety(g: &G, folder: &Path, branch: &str, target: Option<&str>) -> Result<Option<String>, String> {
     let top = g.must(folder, &["rev-parse", "--show-toplevel"], 30)?;
     if !same_path(&top, folder) {
         return Ok(Some("Folder is not the root of its own repository.".into()));
@@ -257,10 +257,28 @@ fn local_safety(g: &G, folder: &Path, branch: &str) -> Result<Option<String>, St
         return Ok(Some("Some files are marked assume-unchanged or skip-worktree.".into()));
     }
     let dirty = g.must(folder, &["status", "--porcelain=v1", "--untracked-files=all", "--ignore-submodules=none"], 180)?;
-    if !dirty.is_empty() {
+    if !dirty.is_empty() && !target.is_some_and(|t| matches_target(g, folder, t)) {
         return Ok(Some("You have local edits or untracked files.".into()));
     }
     Ok(None)
+}
+
+/// True when every changed file here is already exactly GitHub's version (files you
+/// pulled one at a time), so fast-forwarding changes nothing you made.
+fn matches_target(g: &G, folder: &Path, target: &str) -> bool {
+    let r = g.run(folder, &["status", "--porcelain=v1", "-z", "--untracked-files=all"], 120);
+    if !r.ok() {
+        return false;
+    }
+    let files = parse_status(&r.out);
+    if files.is_empty() || files.iter().any(|f| f.kind == "new" || f.kind == "conflict") {
+        return false;
+    }
+    let mut args = vec!["diff", "--quiet", target, "--"];
+    args.extend(files.iter().map(|f| f.path.as_str()));
+    let mut cached = vec!["diff", "--cached", "--quiet", target, "--"];
+    cached.extend(files.iter().map(|f| f.path.as_str()));
+    g.run(folder, &args, 120).code == 0 && g.run(folder, &cached, 120).code == 0
 }
 
 fn already_at_remote(g: &G, r: &Repo, folder: &Path) -> bool {
@@ -314,15 +332,22 @@ fn sync_one(g: &G, r: &Repo, folder: &Path, staging: &Path) -> Outcome {
         if already_at_remote(g, r, folder) {
             return Ok(out("Skipped", "Already matches GitHub.".into(), None));
         }
-        if let Some(reason) = local_safety(g, folder, &r.branch)? {
-            let code = safety_code(&reason);
-            return Ok(paused(reason, code, None, None));
-        }
         let origin = g.must(folder, &["remote", "get-url", "origin"], 30)?;
         if !same_url(&origin, &r.url) {
             return Err("This folder's origin is a different repository; left untouched.".into());
         }
         let refspec = format!("refs/heads/{0}:refs/remotes/origin/{0}", r.branch);
+        if let Some(reason) = local_safety(g, folder, &r.branch, None)? {
+            let code = safety_code(&reason);
+            // Edits that are just files already pulled from GitHub one at a time are fine.
+            let only_pulled = code == "dirty"
+                && g.run(folder, &["fetch", "--quiet", "--no-tags", "origin", &refspec], 300).ok()
+                && g.run(folder, &["rev-parse", &format!("refs/remotes/origin/{}", r.branch)], 30).out.len() == 40
+                && matches_target(g, folder, &format!("refs/remotes/origin/{}", r.branch));
+            if !only_pulled {
+                return Ok(paused(reason, code, None, None));
+            }
+        }
         g.must(folder, &["fetch", "--quiet", "--no-tags", "origin", &refspec], 300)?;
         let target = g.must(folder, &["rev-parse", &format!("refs/remotes/origin/{}", r.branch)], 30)?;
         let head = g.must(folder, &["rev-parse", "HEAD"], 30)?;
@@ -337,7 +362,7 @@ fn sync_one(g: &G, r: &Repo, folder: &Path, staging: &Path) -> Outcome {
             let l = anc.line();
             return Err(if l.is_empty() { "Could not compare with GitHub.".into() } else { l });
         }
-        let again = local_safety(g, folder, &r.branch)?;
+        let again = local_safety(g, folder, &r.branch, Some(&target))?;
         let head2 = g.must(folder, &["rev-parse", "HEAD"], 30)?;
         if again.is_some() || head2 != head {
             return Ok(paused("The project changed while checking; left untouched.".into(), "changed", None, None));
@@ -620,6 +645,79 @@ fn repo_from_folder(dir: &Path) -> Option<Repo> {
     Some(Repo { name: dir.file_name()?.to_string_lossy().into_owned(), full_name: slug, url: q.0, branch: q.1, remote_oid: None })
 }
 
+#[derive(Serialize, Clone, Debug)]
+#[serde(rename_all = "camelCase")]
+pub struct Incoming {
+    pub branch: String,
+    pub ahead: usize,
+    pub behind: usize,
+    /// what GitHub changed since your copy: path and A (added) / M (changed) / D (deleted)
+    pub files: Vec<(String, String)>,
+    pub commits: Vec<String>,
+    /// files you've changed here (these can't be pulled on their own)
+    pub local: Vec<String>,
+}
+
+fn branch_and_target(g: &G, dir: &Path) -> Result<(String, String), String> {
+    let b = g.run(dir, &["symbolic-ref", "--quiet", "--short", "HEAD"], 30);
+    if !b.ok() || !branch_ok(&b.out) {
+        return Err("This project isn't on a branch right now.".into());
+    }
+    let branch = b.out;
+    let refspec = format!("refs/heads/{0}:refs/remotes/origin/{0}", branch);
+    g.must(dir, &["fetch", "--quiet", "--no-tags", "origin", &refspec], 300)?;
+    Ok((branch.clone(), format!("refs/remotes/origin/{branch}")))
+}
+
+/// Ask GitHub about one project only: what's new there and which files changed. Changes nothing here.
+pub fn incoming(dir: &Path) -> Result<Incoming, String> {
+    let active = Active::default();
+    let g = G { hooks: hooks_dir(), active: &active };
+    let (branch, target) = branch_and_target(&g, dir)?;
+    let counts = g.must(dir, &["rev-list", "--left-right", "--count", &format!("HEAD...{target}")], 60)?;
+    let mut it = counts.split_whitespace().map(|n| n.parse().unwrap_or(0));
+    let (ahead, behind) = (it.next().unwrap_or(0), it.next().unwrap_or(0));
+    let mut files = Vec::new();
+    if behind > 0 {
+        let d = g.must(dir, &["diff", "--name-status", "--no-renames", "-z", &format!("HEAD...{target}")], 120)?;
+        let parts: Vec<&str> = d.split('\0').filter(|x| !x.is_empty()).collect();
+        for pair in parts.chunks(2) {
+            if let [st, path] = pair {
+                files.push((path.to_string(), st.chars().next().unwrap_or('M').to_string()));
+            }
+        }
+    }
+    let commits = if behind > 0 {
+        g.must(dir, &["log", "--format=%h %s", "-n", "30", &format!("HEAD..{target}")], 60)?.lines().map(String::from).collect()
+    } else {
+        Vec::new()
+    };
+    let local = changed_files(&g, dir).into_iter().map(|f| f.path).collect();
+    Ok(Incoming { branch, ahead, behind, files, commits, local })
+}
+
+/// Bring one file over from GitHub. Refuses if you've changed that file here.
+pub fn get_file(dir: &Path, rel: &str) -> Result<(), String> {
+    if rel.split(['/', '\\']).any(|p| p == ".." || p.eq_ignore_ascii_case(".git")) || Path::new(rel).is_absolute() || rel.starts_with('-') {
+        return Err("That path isn't inside the project.".into());
+    }
+    let active = Active::default();
+    let g = G { hooks: hooks_dir(), active: &active };
+    let (_, target) = branch_and_target(&g, dir)?;
+    let mine = g.run(dir, &["status", "--porcelain=v1", "--untracked-files=all", "--", rel], 60);
+    if !mine.out.trim().is_empty() {
+        return Err(format!("You've changed {rel} here, so it wasn't replaced. Move your copy out first."));
+    }
+    let exists_there = g.run(dir, &["cat-file", "-e", &format!("{target}:{rel}")], 30).ok();
+    if exists_there {
+        g.must(dir, &["checkout", &target, "--", rel], 120)?;
+    } else {
+        // GitHub deleted it: remove it here too (only if it's tracked, so nothing of yours is lost).
+        g.must(dir, &["rm", "-q", "--", rel], 60)?;
+    }
+    Ok(())
+}
+
 /// Paused-file actions: move out of the way, recycle, or (for edited files) go back to the GitHub version.
 pub fn fix_file(cfg: &Config, project: &str, rel: &str, action: &str) -> Result<(), String> {
     if rel.split(['/', '\\']).any(|p| p == "..") || Path::new(rel).is_absolute() {
@@ -704,6 +802,51 @@ mod tests {
         assert_eq!(res.state, "Paused");
         assert_eq!(res.info.unwrap().files[0].path, "a.txt");
         assert_eq!(std::fs::read_to_string(root.join("demo/a.txt")).unwrap(), "mine");
+        let _ = std::fs::remove_dir_all(&base);
+    }
+
+    #[test]
+    fn pull_one_file_then_the_rest() {
+        let base = std::env::temp_dir().join(format!("quill-file-{}", rand32()));
+        let remote = base.join("remote");
+        let root = base.join("projects");
+        std::fs::create_dir_all(&remote).unwrap();
+        std::fs::create_dir_all(&root).unwrap();
+        let sh = |cwd: &Path, args: &[&str]| assert!(git(cwd, args, 60, None).ok(), "git {args:?}");
+        sh(&remote, &["init", "-q", "-b", "main"]);
+        sh(&remote, &["config", "user.email", "t@t"]);
+        sh(&remote, &["config", "user.name", "t"]);
+        std::fs::write(remote.join("a.txt"), "a1").unwrap();
+        std::fs::write(remote.join("b.txt"), "b1").unwrap();
+        sh(&remote, &["add", "."]);
+        sh(&remote, &["commit", "-qm", "one"]);
+        let r = Repo { name: "demo".into(), full_name: "me/demo".into(), url: remote.to_string_lossy().into(), branch: "main".into(), remote_oid: None };
+        let active = Active::default();
+        let g = G { hooks: hooks_dir(), active: &active };
+        let dir = root.join("demo");
+        assert_eq!(sync_one(&g, &r, &dir, &root.join(".s")).state, "Cloned");
+        std::fs::write(remote.join("a.txt"), "a2").unwrap();
+        std::fs::write(remote.join("b.txt"), "b2").unwrap();
+        std::fs::write(remote.join("c.txt"), "c2").unwrap();
+        sh(&remote, &["add", "."]);
+        sh(&remote, &["commit", "-qm", "two"]);
+        let inc = incoming(&dir).unwrap();
+        assert_eq!(inc.behind, 1);
+        assert_eq!(inc.files.len(), 3);
+        // just one file
+        get_file(&dir, "a.txt").unwrap();
+        get_file(&dir, "c.txt").unwrap();
+        assert_eq!(std::fs::read_to_string(dir.join("a.txt")).unwrap(), "a2");
+        assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "b1");
+        // an edited file is never replaced
+        std::fs::write(dir.join("b.txt"), "mine").unwrap();
+        assert!(get_file(&dir, "b.txt").is_err());
+        std::fs::write(dir.join("b.txt"), "b1").unwrap();
+        // then the full pull still works
+        let up = sync_one(&g, &r, &dir, &root.join(".s"));
+        assert_eq!(up.state, "Updated", "{}", up.detail);
+        assert_eq!(std::fs::read_to_string(dir.join("b.txt")).unwrap(), "b2");
+        assert!(get_file(&dir, "../x").is_err());
         let _ = std::fs::remove_dir_all(&base);
     }
 }

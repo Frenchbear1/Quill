@@ -806,3 +806,163 @@ mod tests {
         let _ = std::fs::remove_dir_all(&base);
     }
 }
+
+// ------------------------------------------------------------------ Check all projects
+
+#[derive(Serialize, serde::Deserialize, Clone, Default)]
+#[serde(rename_all = "camelCase")]
+pub struct CheckResult {
+    pub path: String,
+    pub name: String,
+    /// ok | fail | warn | skip
+    pub status: String,
+    pub label: String,
+    pub detail: String,
+    pub note: String,
+    pub problem: String,
+    pub output: Vec<String>,
+    pub at: i64,
+}
+
+const CHECK_MAX: std::time::Duration = std::time::Duration::from_secs(180);
+
+fn web_address(line: &str) -> Option<String> {
+    for p in ["http://localhost:", "http://127.0.0.1:", "http://[::1]:"] {
+        if let Some(i) = line.find(p) {
+            let port: String = line[i + p.len()..].chars().take_while(|c| c.is_ascii_digit()).collect();
+            if !port.is_empty() {
+                return Some(format!("http://localhost:{port}/"));
+            }
+        }
+    }
+    None
+}
+
+fn port_open(port: u16) -> bool {
+    use std::net::{SocketAddr, TcpStream};
+    let a: SocketAddr = ([127, 0, 0, 1], port).into();
+    TcpStream::connect_timeout(&a, std::time::Duration::from_millis(250)).is_ok()
+}
+
+fn tail(lines: &[String], n: usize) -> Vec<String> {
+    lines.iter().rev().take(n).rev().map(|l| l.chars().take(300).collect()).collect()
+}
+
+/// Try a project's Play in the background (desktop apps and console tools only
+/// run their setup), stopping it again once it's clearly working.
+pub fn check(dir: &Path, name: &str, custom: Option<serde_json::Value>, cancelled: &dyn Fn() -> bool) -> CheckResult {
+    use std::io::{BufRead, BufReader};
+    use std::process::{Command, Stdio};
+    use std::time::{Instant, SystemTime, UNIX_EPOCH};
+    let interactive = custom.as_ref().and_then(|c| c["interactive"].as_bool()).unwrap_or(false);
+    let custom2 = custom.clone();
+    let p = detect(dir, name, custom);
+    let now = SystemTime::now().duration_since(UNIX_EPOCH).map(|d| d.as_millis() as i64).unwrap_or(0);
+    let mut out = CheckResult { path: dir.to_string_lossy().into(), name: name.into(), label: p.s.label.clone(), detail: p.s.detail.clone(), at: now, ..Default::default() };
+    let done = |mut o: CheckResult, status: &str, msg: &str, output: Vec<String>| {
+        o.status = status.into();
+        if status == "ok" || status == "skip" { o.note = msg.into() } else { o.problem = msg.into() }
+        o.output = output;
+        o
+    };
+    match p.s.action.as_str() {
+        "none" => return done(out.clone(), "fail", &if p.s.detail.is_empty() { p.s.label.clone() } else { format!("{} ({})", p.s.label, p.s.detail) }, vec![]),
+        "open-file" | "serve" => {
+            let f = dir.join(p.file.clone().unwrap_or_default());
+            return if f.exists() { done(out, "ok", "Web page found. It opens in your browser.", vec![]) } else { done(out, "fail", "The web page is missing.", vec![]) };
+        }
+        "extension" => return done(out, "ok", "Extension found. Load it from chrome://extensions.", vec![]),
+        "exe" => {
+            return if p.exe.as_ref().is_some_and(|e| e.exists()) { done(out, "ok", "Built program found. It wasn't started during the check.", vec![]) } else { done(out, "fail", "The built program is missing.", vec![]) };
+        }
+        "existing" => return done(out, "skip", "Uses your own launcher, so it wasn't test-run. Press Play to try it.", vec![]),
+        _ => {}
+    }
+    if !cfg!(windows) {
+        return done(out, "skip", "Checks run on Windows.", vec![]);
+    }
+    if let Err(e) = prepare(dir, name, custom2) {
+        return done(out, "fail", &e, vec![]);
+    }
+    let dry = p.desktop || interactive;
+    let mut cmd = Command::new("cmd.exe");
+    cmd.args(["/d", "/c", BAT_NAME]).current_dir(dir).stdin(Stdio::null()).stdout(Stdio::piped()).stderr(Stdio::piped()).env("STREAMLINE", "1");
+    if dry {
+        cmd.env("STREAMLINE_DRY", "1");
+    }
+    #[cfg(windows)]
+    {
+        use std::os::windows::process::CommandExt;
+        cmd.creation_flags(0x0800_0000);
+    }
+    let mut child = match cmd.spawn() {
+        Ok(c) => c,
+        Err(e) => return done(out, "fail", &e.to_string(), vec![]),
+    };
+    let pid = child.id();
+    let lines = std::sync::Arc::new(std::sync::Mutex::new(Vec::<String>::new()));
+    let last = std::sync::Arc::new(std::sync::Mutex::new(Instant::now()));
+    let addr = std::sync::Arc::new(std::sync::Mutex::new(None::<String>));
+    let mut readers = Vec::new();
+    for stream in [child.stdout.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>), child.stderr.take().map(|s| Box::new(s) as Box<dyn std::io::Read + Send>)].into_iter().flatten() {
+        let (lines, last, addr) = (lines.clone(), last.clone(), addr.clone());
+        readers.push(std::thread::spawn(move || {
+            for l in BufReader::new(stream).lines().map_while(Result::ok) {
+                let l: String = l.chars().filter(|c| !c.is_control() || *c == '\t').collect();
+                if let Some(a) = web_address(&l) {
+                    addr.lock().unwrap().get_or_insert(a);
+                }
+                lines.lock().unwrap().push(l);
+                *last.lock().unwrap() = Instant::now();
+            }
+        }));
+    }
+    let began = Instant::now();
+    let verdict: Result<i32, &str> = loop {
+        if let Ok(Some(s)) = child.try_wait() {
+            break Ok(s.code().unwrap_or(-1));
+        }
+        if cancelled() {
+            break Err("cancelled");
+        }
+        if !dry {
+            if addr.lock().unwrap().is_some() || p.s.port.is_some_and(port_open) {
+                break Err("serving");
+            }
+            if began.elapsed().as_secs() > 15 && last.lock().unwrap().elapsed().as_secs() > 10 {
+                break Err("quiet");
+            }
+        }
+        if began.elapsed() > CHECK_MAX {
+            break Err("timeout");
+        }
+        std::thread::sleep(std::time::Duration::from_millis(400));
+    };
+    if verdict.is_err() {
+        super::proc::kill_tree(pid);
+        let _ = child.kill();
+    }
+    let _ = child.wait();
+    for r in readers {
+        let _ = r.join();
+    }
+    let all = lines.lock().unwrap().clone();
+    out.output = tail(&all, 4);
+    match verdict {
+        Ok(0) => done(out, "ok", if dry { "Setup finished. Desktop apps and console tools aren't started during the check." } else { "Ran and finished successfully." }, tail(&all, 4)),
+        Ok(code) => {
+            let why = match code {
+                9009 | 127 => "A program it needs isn't installed (or isn't on PATH).".to_string(),
+                _ => format!("It stopped with an error (exit code {code})."),
+            };
+            done(out, "fail", &why, tail(&all, 25))
+        }
+        Err("serving") => {
+            let a = addr.lock().unwrap().clone().or(p.s.port.map(|x| format!("http://localhost:{x}/"))).unwrap_or_default();
+            done(out, "ok", &format!("Started and is serving {a}."), vec![])
+        }
+        Err("quiet") => done(out, "ok", "Started and kept running.", tail(&all, 4)),
+        Err("cancelled") => done(out, "skip", "Cancelled.", vec![]),
+        Err(_) => done(out, "warn", "Still setting up after 3 minutes, so the check stopped it.", tail(&all, 25)),
+    }
+}

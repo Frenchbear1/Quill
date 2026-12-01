@@ -171,8 +171,11 @@
 <style>
   .address {
     position: relative;
-    flex: 1 1 auto;
-    min-width: 150px;
+    /* As wide as the path needs, between a floor and a ceiling. */
+    flex: 0 1 auto;
+    width: max-content;
+    min-width: 200px;
+    max-width: min(560px, 48%);
     height: 32px;
     border-radius: var(--r-md);
     background: var(--surface-2);
@@ -184,6 +187,7 @@
     background: color-mix(in srgb, var(--surface) 70%, transparent);
   }
   .address.editing {
+    width: min(560px, 48%);
     border-color: var(--ink);
     box-shadow: 0 0 0 1px var(--ink);
     background: var(--surface);
@@ -193,8 +197,10 @@
     align-items: center;
     height: 100%;
     width: 100%;
+    max-width: 100%;
     overflow: hidden;
     padding-left: 4px;
+    padding-right: 6px;
     white-space: nowrap;
     scrollbar-width: none;
   }

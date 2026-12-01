@@ -264,26 +264,17 @@
     display: flex;
     align-items: center;
     gap: 6px;
-    width: 240px;
-    min-width: 132px;
-    flex: 0 1 auto;
+    /* The search box takes whatever the address bar doesn't need. */
+    flex: 1 1 320px;
+    min-width: 220px;
     height: 32px;
     padding: 0 6px 0 10px;
     border-radius: var(--r-md);
     background: var(--surface-2);
     border: 1px solid var(--line);
     color: var(--text-3);
-    flex: none;
-    transition: width 0.18s var(--ease);
-  }
-  .search.contents {
-    width: 280px;
-  }
-  .search.contents.active {
-    width: 360px;
   }
   .search.active {
-    width: 300px;
     border-color: var(--ink);
     box-shadow: 0 0 0 1px var(--ink);
     background: var(--surface);
@@ -454,18 +445,16 @@
   /* The path bar gets priority; extras fold away as the toolbar narrows
      (they're all in the right-click menu and the command palette too). */
   @container (max-width: 860px) {
-    .search,
-    .search.active {
-      width: 190px;
+    .search {
+      min-width: 170px;
     }
     .spare {
       display: none;
     }
   }
   @container (max-width: 700px) {
-    .search,
-    .search.active {
-      width: 150px;
+    .search {
+      min-width: 140px;
     }
   }
 </style>
